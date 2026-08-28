@@ -1,0 +1,95 @@
+# Production stack. See docs/DEPLOYMENT.md for the full server walkthrough.
+#
+# By default the app is published on APP_PORT (9234) and expects TLS to be terminated by a
+# reverse proxy already running on the server. If you want this stack to handle TLS itself,
+# bring it up with `--profile tls` to add Caddy on 80/443 instead.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      TZ: Asia/Tehran
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Creates <db>_test on first boot, so integration tests never share the dev database.
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # `web` runs migrations on boot, so it must not start before Postgres accepts queries.
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Bound to loopback: the database must never be reachable from outside the server.
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  # Runs once per `up`, applies committed migrations, then exits. `web` waits for it to
+  # succeed, so the app never starts against a schema it does not match — and a failed
+  # migration surfaces as a failed container rather than a crash-looping app.
+  migrate:
+    build:
+      context: .
+      target: builder
+    restart: "no"
+    command: ["npx", "prisma", "migrate", "deploy"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
+
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
+      APP_URL: ${APP_URL}
+      AUTH_URL: ${AUTH_URL}
+      AUTH_SECRET: ${AUTH_SECRET}
+      AUTH_GOOGLE_ID: ${AUTH_GOOGLE_ID}
+      AUTH_GOOGLE_SECRET: ${AUTH_GOOGLE_SECRET}
+      EMAIL_SERVER: ${EMAIL_SERVER}
+      EMAIL_FROM: ${EMAIL_FROM}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER}
+      ZARINPAL_MERCHANT_ID: ${ZARINPAL_MERCHANT_ID}
+      ZARINPAL_BASE_URL: ${ZARINPAL_BASE_URL}
+      CRON_SECRET: ${CRON_SECRET}
+      TZ: Asia/Tehran
+    # The app's public entrypoint. 9234 by default; override APP_PORT to move it.
+    ports:
+      - "${APP_PORT:-9234}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/signin').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # Optional. Only starts with `--profile tls`, for a server with nothing else on 80/443.
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["tls"]
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

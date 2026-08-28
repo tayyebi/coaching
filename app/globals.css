@@ -1,0 +1,106 @@
+@import "tailwindcss";
+
+/* Self-hosted: Google Fonts is slow or blocked from Iran, so the faces ship with the app. */
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("/fonts/Vazirmatn-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("/fonts/Vazirmatn-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("/fonts/Vazirmatn-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg: #f7f8f8;
+  --surface: #ffffff;
+  --surface-muted: #f1f3f3;
+  --border: #e2e6e6;
+  --text: #14201f;
+  --text-muted: #5d6b6a;
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-soft: #d8f0ec;
+  --accent-text: #ffffff;
+  --danger: #b42318;
+  --danger-soft: #fde8e6;
+  --warning: #a35b00;
+  --warning-soft: #fdf0dc;
+  --success: #146c43;
+  --success-soft: #daf2e4;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1413;
+    --surface: #151f1e;
+    --surface-muted: #1c2827;
+    --border: #2a3736;
+    --text: #e8efee;
+    --text-muted: #93a5a3;
+    --accent: #2dd4bf;
+    --accent-hover: #5eead4;
+    --accent-soft: #12312e;
+    --accent-text: #04211e;
+    --danger: #ff9c93;
+    --danger-soft: #3a1a17;
+    --warning: #f0b364;
+    --warning-soft: #37280f;
+    --success: #6ee7a8;
+    --success-soft: #12301f;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --font-sans: "Vazirmatn", Tahoma, "Segoe UI", sans-serif;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  /* Persian text sits better with a slightly looser line box than the Latin default. */
+  line-height: 1.85;
+}
+
+/* Latin text inside an RTL document — emails, URLs, reference numbers — needs its own
+   direction or punctuation drifts to the wrong end of the string. */
+.ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: start;
+}
+
+/* The date picker renders into the page; give it the app's surface colours. */
+.rmdp-wrapper,
+.rmdp-container .rmdp-input {
+  font-family: var(--font-sans) !important;
+}

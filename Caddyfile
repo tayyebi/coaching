@@ -1,0 +1,11 @@
+# Only used with `docker compose --profile tls up -d`.
+#
+# If the server already runs nginx or Caddy, do not use this profile — point that proxy at
+# 127.0.0.1:9234 instead (see docs/DEPLOYMENT.md).
+#
+# Replace the hostname before first boot: Caddy provisions the certificate against it, and
+# Zarinpal will not call back to a plain-HTTP or self-signed origin.
+coaching.example.com {
+	encode gzip
+	reverse_proxy web:3000
+}

@@ -1,0 +1,421 @@
+// Coaching practice app — schema.
+//
+// Conventions that must not be broken:
+//   * Every timestamp is `Timestamptz` and always holds UTC. Jalali is display-only.
+//   * Every money amount is an Int in *Rial*. Toman exists only in the formatting layer.
+//   * Auth.js owns `User`/`Account`/`Session`/`VerificationToken` and hardcodes those model
+//     names, so the coaching session is `CoachingSession` to avoid the collision.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  COACH
+  CLIENT
+}
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  DISABLED
+}
+
+// ---------------------------------------------------------------- Auth.js core
+
+model User {
+  id            String     @id @default(cuid())
+  email         String     @unique
+  emailVerified DateTime?  @db.Timestamptz(3)
+  name          String?
+  phone         String?
+  image         String?
+  role          Role       @default(CLIENT)
+  status        UserStatus @default(INVITED)
+  createdAt     DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime   @updatedAt @db.Timestamptz(3)
+
+  accounts Account[]
+  sessions Session[]
+
+  coachProfile  CoachProfile?
+  clientProfile ClientProfile?
+
+  invitesSent       Invite[]                @relation("InvitedBy")
+  primaryClients    ClientProfile[]         @relation("PrimaryCoach")
+  authoredNotes     SessionNote[]
+  createdGoals      Goal[]                  @relation("GoalCreatedBy")
+  cancelledSessions CoachingSession[]       @relation("CancelledBy")
+
+  @@index([role])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime @db.Timestamptz(3)
+
+  @@unique([identifier, token])
+}
+
+// ---------------------------------------------------------------- Practice & people
+
+/// Single-row table. Holds the timezone every availability rule is interpreted in.
+model PracticeSettings {
+  id                   Int      @id @default(1)
+  name                 String   @default("مرکز کوچینگ")
+  timezone             String   @default("Asia/Tehran")
+  /// Hours before a slot starts after which it can no longer be booked.
+  bookingLeadHours     Int      @default(12)
+  /// Hours before a session within which cancelling forfeits the credit.
+  cancellationWindowHours Int   @default(24)
+  updatedAt            DateTime @updatedAt @db.Timestamptz(3)
+}
+
+/// Signup is invite-only: `signIn` rejects any email without a pending invite or existing user.
+model Invite {
+  id          String    @id @default(cuid())
+  email       String
+  role        Role
+  token       String    @unique
+  invitedById String
+  expiresAt   DateTime  @db.Timestamptz(3)
+  acceptedAt  DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  invitedBy User @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([email])
+}
+
+model CoachProfile {
+  id                     String  @id @default(cuid())
+  userId                 String  @unique
+  title                  String?
+  bio                    String? @db.Text
+  defaultMeetingUrl      String?
+  defaultDurationMinutes Int     @default(60)
+  /// Dead time appended after each session; slots are cut at duration + buffer.
+  bufferMinutes          Int     @default(15)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  availabilityRules      AvailabilityRule[]
+  availabilityExceptions AvailabilityException[]
+  sessions               CoachingSession[]
+}
+
+enum ClientStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+/// Clients are visible to every coach in the practice; `primaryCoach` is informational only.
+model ClientProfile {
+  id             String       @id @default(cuid())
+  userId         String       @unique
+  primaryCoachId String?
+  intakeNotes    String?      @db.Text
+  status         ClientStatus @default(ACTIVE)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  user         User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  primaryCoach User? @relation("PrimaryCoach", fields: [primaryCoachId], references: [id], onDelete: SetNull)
+
+  sessions       CoachingSession[]
+  goals          Goal[]
+  actionItems    ActionItem[]
+  clientPackages ClientPackage[]
+  invoices       Invoice[]
+
+  @@index([status])
+}
+
+// ---------------------------------------------------------------- Scheduling
+
+/// Recurring weekly availability, stored as minute-of-day in *practice-local* time.
+/// Never a timestamp — slots are materialized to UTC instants at query time.
+model AvailabilityRule {
+  id          String @id @default(cuid())
+  coachId     String
+  /// 0 = Saturday … 6 = Friday (Iranian week order).
+  weekday     Int
+  startMinute Int
+  endMinute   Int
+
+  coach CoachProfile @relation(fields: [coachId], references: [id], onDelete: Cascade)
+
+  @@index([coachId, weekday])
+}
+
+/// A day off (`isBlocked`) or a one-off opening outside the weekly rules.
+model AvailabilityException {
+  id          String   @id @default(cuid())
+  coachId     String
+  date        DateTime @db.Date
+  isBlocked   Boolean  @default(true)
+  startMinute Int?
+  endMinute   Int?
+  note        String?
+
+  coach CoachProfile @relation(fields: [coachId], references: [id], onDelete: Cascade)
+
+  @@unique([coachId, date])
+}
+
+enum SessionStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+model CoachingSession {
+  id              String        @id @default(cuid())
+  coachId         String
+  clientId        String
+  startsAt        DateTime      @db.Timestamptz(3)
+  endsAt          DateTime      @db.Timestamptz(3)
+  status          SessionStatus @default(SCHEDULED)
+  meetingUrl      String?
+  /// Which package credit paid for this booking; null for a session booked without credit.
+  clientPackageId String?
+  cancelledById   String?
+  cancelReason    String?
+  /// True when cancellation fell inside the window and the credit was forfeited.
+  creditForfeited Boolean       @default(false)
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @db.Timestamptz(3)
+
+  coach         CoachProfile   @relation(fields: [coachId], references: [id], onDelete: Cascade)
+  client        ClientProfile  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientPackage ClientPackage? @relation(fields: [clientPackageId], references: [id], onDelete: SetNull)
+  cancelledBy   User?          @relation("CancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+
+  notes             SessionNote[]
+  actionItems       ActionItem[]
+  notificationsSent NotificationLog[]
+
+  @@index([coachId, startsAt])
+  @@index([clientId, startsAt])
+  @@index([status, startsAt])
+}
+
+// ---------------------------------------------------------------- Coaching content
+
+enum NoteVisibility {
+  PRIVATE
+  SHARED
+}
+
+/// The PRIVATE/SHARED split is the heart of the product. Enforce it in the query layer —
+/// a client request must never load a PRIVATE row, not even to hide it in the UI.
+model SessionNote {
+  id         String         @id @default(cuid())
+  sessionId  String
+  authorId   String
+  body       String         @db.Text
+  visibility NoteVisibility @default(PRIVATE)
+  createdAt  DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime       @updatedAt @db.Timestamptz(3)
+
+  session CoachingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  author  User            @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, visibility])
+}
+
+enum GoalStatus {
+  ACTIVE
+  ACHIEVED
+  DROPPED
+}
+
+model Goal {
+  id          String     @id @default(cuid())
+  clientId    String
+  title       String
+  description String?    @db.Text
+  status      GoalStatus @default(ACTIVE)
+  targetDate  DateTime?  @db.Date
+  createdById String
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+
+  client    ClientProfile @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  createdBy User          @relation("GoalCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+
+  actionItems ActionItem[]
+
+  @@index([clientId, status])
+}
+
+/// The between-session accountability loop.
+model ActionItem {
+  id          String    @id @default(cuid())
+  clientId    String
+  goalId      String?
+  sessionId   String?
+  title       String
+  dueAt       DateTime? @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  client  ClientProfile    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  goal    Goal?            @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  session CoachingSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([clientId, completedAt])
+}
+
+// ---------------------------------------------------------------- Money (all amounts in Rial)
+
+model Package {
+  id           String  @id @default(cuid())
+  name         String
+  description  String?
+  sessionCount Int
+  priceRial    Int
+  validityDays Int     @default(180)
+  isActive     Boolean @default(true)
+
+  clientPackages ClientPackage[]
+}
+
+enum PackageStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  EXHAUSTED
+}
+
+model ClientPackage {
+  id            String        @id @default(cuid())
+  clientId      String
+  packageId     String
+  sessionsTotal Int
+  sessionsUsed  Int           @default(0)
+  status        PackageStatus @default(PENDING)
+  purchasedAt   DateTime?     @db.Timestamptz(3)
+  expiresAt     DateTime?     @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+
+  client  ClientProfile @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  package Package       @relation(fields: [packageId], references: [id])
+
+  sessions CoachingSession[]
+  invoice  Invoice?
+
+  @@index([clientId, status, expiresAt])
+}
+
+enum InvoiceStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+model Invoice {
+  id              String        @id @default(cuid())
+  clientId        String
+  clientPackageId String?       @unique
+  amountRial      Int
+  status          InvoiceStatus @default(PENDING)
+  description     String
+  issuedAt        DateTime      @default(now()) @db.Timestamptz(3)
+  paidAt          DateTime?     @db.Timestamptz(3)
+
+  client        ClientProfile  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientPackage ClientPackage? @relation(fields: [clientPackageId], references: [id], onDelete: SetNull)
+
+  payments Payment[]
+
+  @@index([clientId, status])
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELLED
+}
+
+model Payment {
+  id          String        @id @default(cuid())
+  invoiceId   String
+  provider    String        @default("zarinpal")
+  /// Gateway handle for this attempt. Unique — the callback is looked up by it and this is
+  /// the backstop against a replayed callback creating a second payment row.
+  authority   String        @unique
+  refId       String?       @unique
+  cardPan     String?
+  amountRial  Int
+  status      PaymentStatus @default(PENDING)
+  failureCode Int?
+  rawRequest  Json?
+  rawResponse Json?
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+  verifiedAt  DateTime?     @db.Timestamptz(3)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+}
+
+// ---------------------------------------------------------------- Notifications
+
+enum NotificationKind {
+  BOOKING_CONFIRMED
+  REMINDER_24H
+  REMINDER_1H
+  SESSION_CANCELLED
+}
+
+/// Idempotency ledger: the unique pair is what makes the reminder cron safe to run repeatedly.
+model NotificationLog {
+  id        String           @id @default(cuid())
+  sessionId String
+  kind      NotificationKind
+  sentAt    DateTime         @default(now()) @db.Timestamptz(3)
+
+  session CoachingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, kind])
+}
