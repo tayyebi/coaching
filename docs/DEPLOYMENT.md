@@ -49,10 +49,17 @@ Do **not** use that profile if nginx or another proxy already owns those ports.
 ```bash
 git clone https://github.com/tayyebi/coaching.git
 cd coaching
-cp .env.example .env
+./setup.sh
 ```
 
-Fill in `.env`. The values that must change from their defaults:
+`setup.sh` is the recommended path. It checks prerequisites, asks for the public URL, port,
+merchant id, and SMTP details, validates each answer, generates `AUTH_SECRET`, `CRON_SECRET`,
+and a database password, and writes `.env` only after every step passes. It also does two
+things that are easy to get wrong by hand: it sets the database host to `db` for production
+(not `localhost`), and it percent-encodes the password inside `DATABASE_URL` so punctuation
+cannot split the URL.
+
+To write `.env` by hand instead, copy `.env.example`. The values that must change:
 
 ```bash
 # A strong database password, and the SAME password inside DATABASE_URL.

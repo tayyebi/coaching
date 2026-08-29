@@ -21,13 +21,17 @@ through Zarinpal, and track goals and action items between sessions.
 Postgres runs in Docker — nothing to install on the host but Docker and Node.
 
 ```bash
-cp .env.example .env          # then set AUTH_SECRET and CRON_SECRET
+./setup.sh                    # asks a few questions, then writes .env
 npm run db:up                 # Postgres on 127.0.0.1:5432, plus coaching_test
 npm install
 npm run db:migrate            # applies schema + the exclusion constraint
 npm run db:seed               # owner, 2 coaches, 3 clients, 3 packages
 npm run dev                   # http://localhost:3000
 ```
+
+`./setup.sh` validates every answer and generates secrets, writing `.env` only once all
+steps pass — an abandoned run leaves an existing `.env` untouched. To fill it in by hand
+instead, copy `.env.example` and set at least `AUTH_SECRET` and `CRON_SECRET`.
 
 `npm run db:up` layers `docker-compose.dev.yml` over the base stack to publish Postgres on
 `127.0.0.1:5432`. The base stack does **not** publish it — on a server nothing outside the
