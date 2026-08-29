@@ -134,6 +134,17 @@ model CoachProfile {
   /// Dead time appended after each session; slots are cut at duration + buffer.
   bufferMinutes          Int     @default(15)
 
+  /// Public landing page. Entirely optional — a coach with landingEnabled false has none.
+  landingEnabled  Boolean @default(false)
+  /// Reachable at /c/<slug> on the main domain, with or without a custom domain.
+  landingSlug     String? @unique
+  /// A domain CNAME'd to this server. A request whose Host matches this serves the coach's
+  /// landing page instead of the app. Stored normalised: lowercase, no port, no leading www.
+  landingDomain   String? @unique
+  landingHeadline String?
+  landingIntro    String? @db.Text
+  landingCtaLabel String?
+
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   availabilityRules      AvailabilityRule[]

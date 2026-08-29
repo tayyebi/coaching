@@ -174,7 +174,104 @@ the other containers.
 
 ---
 
-## 4. Cron jobs
+## 4. Coach landing pages and custom domains
+
+Each coach can optionally publish a public landing page. It is reachable two ways:
+
+- `https://<your-domain>/c/<slug>` — always available once the coach enables the page
+- `https://<the-coach-s-own-domain>/` — if they point a domain at this server
+
+**Everything arrives on the same port 9234.** Custom domains need no extra listener, no extra
+container, and no second app instance — the app reads the request's `Host` header and decides
+which coach's page to serve. A host that matches no coach falls through and serves the app
+normally, so pointing an unrelated domain here is harmless.
+
+### Setting one up
+
+1. The coach fills in **صفحه معرفی** in the app: a slug, optionally their domain, and the page
+   content, then ticks the enable box.
+2. The domain's owner adds a DNS record pointing at this server:
+
+   ```
+   coach-domain.ir.   CNAME   coaching.example.com.
+   ```
+
+   A root/apex domain usually cannot take a CNAME — use an `A` record to the server's IP, or
+   the provider's ALIAS/ANAME record.
+3. The reverse proxy must terminate TLS for that domain and forward it to `127.0.0.1:9234`.
+
+Coaches enter the domain **without** scheme or `www.`: `sara-coaching.ir`, not
+`https://www.sara-coaching.ir/`. The app normalises the Host header the same way, so
+`www.sara-coaching.ir` and a `:9234` suffix both still match.
+
+### TLS for domains you do not know in advance
+
+New coach domains appear whenever a coach adds one, so certificates cannot be listed up front.
+
+**Caddy** (either the `tls` profile in this repo, or Caddy on the host) handles this with
+on-demand issuance. The bundled `Caddyfile` is already configured, including the mandatory
+`ask` endpoint — without it Caddy would attempt issuance for any hostname aimed at the server,
+which is both an abuse vector and a quick way to exhaust Let's Encrypt rate limits:
+
+```caddyfile
+{
+	on_demand_tls {
+		ask http://web:3000/api/landing/verify-domain
+	}
+}
+
+:443 {
+	tls {
+		on_demand
+	}
+	reverse_proxy web:3000
+}
+```
+
+`/api/landing/verify-domain?domain=<host>` answers 200 only for a domain some coach has
+registered and enabled, and 404 otherwise.
+
+**nginx** has no equivalent, so each domain needs its own certificate and server block:
+
+```bash
+certbot --nginx -d sara-coaching.ir -d www.sara-coaching.ir
+```
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name sara-coaching.ir www.sara-coaching.ir;
+    ssl_certificate     /etc/letsencrypt/live/sara-coaching.ir/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/sara-coaching.ir/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:9234;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;   # this is what selects the coach
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+> `proxy_set_header Host $host` is not optional. If the proxy rewrites the Host to the
+> upstream's name, every custom domain silently serves the main app instead of the landing
+> page.
+
+### Notes
+
+- A coach cannot claim the app's own domain; the app rejects it. Otherwise the whole practice
+  would resolve to one coach's landing page.
+- Slugs and domains are unique across the practice.
+- Page assets are host-relative, so the same markup works on every domain. The only absolute
+  link is the booking call to action, which crosses to `APP_URL` deliberately: Auth.js issues
+  cookies and callbacks for that origin only, so a sign-in begun on a coach's domain would
+  return to a cookie that origin cannot read.
+
+---
+
+## 5. Cron jobs
 
 Both endpoints authenticate with `CRON_SECRET` as a Bearer token and reject everything else
 with 401. Add to the host's crontab (`crontab -e`):
@@ -196,7 +293,7 @@ exactly once.
 
 ---
 
-## 5. Backups
+## 6. Backups
 
 The database is the only stateful part. Everything else is rebuildable from the repo.
 
@@ -225,7 +322,7 @@ Test a restore into a scratch database at least once — an untested backup is n
 
 ---
 
-## 6. Updating
+## 7. Updating
 
 ```bash
 cd /srv/coaching
@@ -248,7 +345,7 @@ destructively, restore the database from backup as well.
 
 ---
 
-## 7. Going-live checklist
+## 8. Going-live checklist
 
 - [ ] Domain resolves to the server; certificate issued and auto-renewing
 - [ ] `APP_URL` and `AUTH_URL` are the `https://` origin, no trailing slash
@@ -264,7 +361,7 @@ destructively, restore the database from backup as well.
 
 ---
 
-## 8. Operations
+## 9. Operations
 
 ```bash
 docker compose ps                     # what is running

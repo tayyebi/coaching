@@ -89,6 +89,22 @@ async function main() {
     }),
   ]);
 
+  // One coach gets a landing page, so the feature is visible straight after seeding: reachable
+  // at /c/sara on the main domain, and at the root of demo-sara.local if that host is pointed
+  // here. The other coach deliberately has none — the feature is opt-in.
+  await prisma.coachProfile.update({
+    where: { userId: coaches[0]!.id },
+    data: {
+      landingEnabled: true,
+      landingSlug: "sara",
+      landingDomain: "demo-sara.local",
+      landingHeadline: "همراه شما در مسیر رشد فردی و حرفه‌ای",
+      landingIntro:
+        "بیش از ده سال تجربه در کوچینگ مدیران و تیم‌های در حال رشد.\n\nدر جلسات، روی اهداف مشخص و گام‌های عملی تمرکز می‌کنیم.",
+      landingCtaLabel: "رزرو جلسه آشنایی",
+    },
+  });
+
   const clients = await Promise.all([
     upsertPerson({
       email: "client1@coaching.local",

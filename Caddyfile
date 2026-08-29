@@ -2,10 +2,32 @@
 #
 # If the server already runs nginx or Caddy, do not use this profile — point that proxy at
 # 127.0.0.1:9234 instead (see docs/DEPLOYMENT.md).
-#
-# Replace the hostname before first boot: Caddy provisions the certificate against it, and
-# Zarinpal will not call back to a plain-HTTP or self-signed origin.
+
+{
+	# Coach landing domains are not known when this file is written: coaches add them through
+	# the app. On-demand TLS issues a certificate the first time such a domain is requested.
+	#
+	# `ask` is mandatory. Without it Caddy attempts issuance for ANY hostname pointed at this
+	# server, which is an abuse vector and will hit Let's Encrypt rate limits. The endpoint
+	# authorises only domains a coach has registered and enabled.
+	on_demand_tls {
+		ask http://web:3000/api/landing/verify-domain
+	}
+}
+
+# The practice's own domain. Replace before first boot — Caddy provisions the certificate
+# against it, and Zarinpal will not call back to a plain-HTTP or self-signed origin.
 coaching.example.com {
+	encode gzip
+	reverse_proxy web:3000
+}
+
+# Every coach landing domain. Each is CNAME'd to this server by its owner; the app decides
+# which coach a request belongs to from the Host header.
+:443 {
+	tls {
+		on_demand
+	}
 	encode gzip
 	reverse_proxy web:3000
 }

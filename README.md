@@ -49,7 +49,7 @@ account.
 ## Tests
 
 ```bash
-npm test          # 84 tests
+npm test          # 97 tests
 npm run typecheck
 npm run lint
 ```
@@ -88,6 +88,22 @@ sweep can retry rather than losing money.
 Related: session notes are `PRIVATE` by default and the visibility filter is applied in the
 Prisma query ([lib/authz.ts](lib/authz.ts) `visibleNoteFilter`), never in the template — hiding
 a note in the UI would still ship its text in the page payload.
+
+## Coach landing pages
+
+Each coach can optionally publish a public page — `/c/<slug>` on the main domain, and
+optionally the root of a domain they CNAME to the server. The app picks the coach from the
+request's `Host`; an unrecognised host falls through and serves the app as usual, so the
+feature costs nothing when unused.
+
+It is resolved in the root route rather than in `proxy.ts` (Next 16's replacement for
+`middleware.ts`), which keeps the lookup off every request in the app and lets unknown domains
+behave exactly as before. Landing assets are host-relative so the same markup works on any
+domain; the booking link is deliberately absolute to `APP_URL`, because Auth.js only issues
+cookies for that origin.
+
+Setup, TLS for domains you cannot enumerate ahead of time, and the required
+`proxy_set_header Host $host` are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#4-coach-landing-pages-and-custom-domains).
 
 ## Deploying
 

@@ -11,6 +11,7 @@ export const COACH_NAV: NavItem[] = [
   { href: "/clients", label: fa.nav.clients },
   { href: "/availability", label: fa.nav.availability },
   { href: "/packages", label: fa.nav.packages },
+  { href: "/landing", label: fa.nav.landing },
 ];
 
 export const CLIENT_NAV: NavItem[] = [
