@@ -10,6 +10,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   AccessDenied: fa.auth.notInvited,
   Verification: fa.auth.inviteExpired,
   Configuration: "پیکربندی ورود کامل نیست. با مدیر مرکز تماس بگیرید.",
+  CredentialsSignin: fa.auth.wrongCredentials,
 };
 
 export default async function SignInPage({
@@ -36,6 +37,22 @@ export default async function SignInPage({
       await signIn("nodemailer", { email, redirectTo: "/" });
     } catch (caught) {
       // `signIn` signals success by throwing a redirect, so only AuthError is a failure.
+      if (caught instanceof AuthError) redirect(`/signin?error=${caught.type}`);
+      throw caught;
+    }
+  }
+
+  async function signInWithPassword(formData: FormData) {
+    "use server";
+    const email = String(formData.get("email") ?? "")
+      .trim()
+      .toLowerCase();
+    const password = String(formData.get("password") ?? "");
+    if (!email || !password) redirect("/signin?error=CredentialsSignin");
+
+    try {
+      await signIn("credentials", { email, password, redirectTo: "/" });
+    } catch (caught) {
       if (caught instanceof AuthError) redirect(`/signin?error=${caught.type}`);
       throw caught;
     }
@@ -79,6 +96,40 @@ export default async function SignInPage({
           </Field>
           <Button type="submit" className="w-full">
             {fa.auth.sendMagicLink}
+          </Button>
+        </form>
+
+        <div className="my-5 flex items-center gap-3 text-xs text-text-muted">
+          <span className="h-px flex-1 bg-border" />
+          یا
+          <span className="h-px flex-1 bg-border" />
+        </div>
+
+        {/* Only accounts that have a password set can use this; everyone else uses the link. */}
+        <form action={signInWithPassword} className="space-y-4">
+          <Field label={fa.auth.emailLabel}>
+            <Input
+              name="email"
+              type="email"
+              required
+              autoComplete="username"
+              dir="ltr"
+              className="ltr"
+              placeholder="you@example.com"
+            />
+          </Field>
+          <Field label={fa.auth.passwordLabel}>
+            <Input
+              name="password"
+              type="password"
+              required
+              autoComplete="current-password"
+              dir="ltr"
+              className="ltr"
+            />
+          </Field>
+          <Button type="submit" variant="secondary" className="w-full">
+            {fa.auth.signInWithPassword}
           </Button>
         </form>
 

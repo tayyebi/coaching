@@ -1,9 +1,11 @@
 import NextAuth, { type DefaultSession } from "next-auth";
 import { PrismaAdapter } from "@auth/prisma-adapter";
+import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import Nodemailer from "next-auth/providers/nodemailer";
 import type { Role } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { verifyPassword } from "@/lib/password";
 
 declare module "next-auth" {
   interface Session {
@@ -18,13 +20,26 @@ declare module "next-auth" {
   }
 }
 
+declare module "@auth/core/jwt" {
+  interface JWT {
+    role: Role;
+    coachProfileId: string | null;
+    clientProfileId: string | null;
+  }
+}
+
 const isDev = process.env.NODE_ENV !== "production";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: PrismaAdapter(prisma),
-  // Database sessions rather than JWT: roles and profile links change from the admin UI and
-  // must take effect immediately, not whenever a token happens to be refreshed.
-  session: { strategy: "database" },
+  // JWT rather than database sessions, because the credentials provider only ever issues a
+  // JWT cookie — under `strategy: "database"` it sets a cookie that `auth()` then fails to
+  // resolve, and sign-in silently does nothing.
+  //
+  // The property database sessions bought us — a role change or a disabled account taking
+  // effect at once — is preserved by the `jwt` callback below, which re-reads the user on
+  // every request instead of trusting what was baked into the token at sign-in.
+  session: { strategy: "jwt" },
   pages: { signIn: "/signin", error: "/signin", verifyRequest: "/signin/check-email" },
   trustHost: true,
 
@@ -56,6 +71,36 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             <p style="color:#666;font-size:13px">اگر این درخواست از سوی شما نبوده، این ایمیل را نادیده بگیرید.</p>
           </div>`,
         });
+      },
+    }),
+
+    /**
+     * Password sign-in, for accounts that have one. Most users never will: `passwordHash`
+     * is null unless it was set deliberately, and a null hash falls through to `null` here
+     * rather than to a comparison that could succeed.
+     */
+    Credentials({
+      credentials: {
+        email: { label: "ایمیل", type: "email" },
+        password: { label: "گذرواژه", type: "password" },
+      },
+      async authorize(credentials) {
+        const email = String(credentials?.email ?? "")
+          .trim()
+          .toLowerCase();
+        const password = String(credentials?.password ?? "");
+        if (!email || !password) return null;
+
+        const user = await prisma.user.findUnique({
+          where: { email },
+          select: { id: true, email: true, name: true, image: true, passwordHash: true, status: true },
+        });
+        // Every failure returns the same null, so the response cannot be used to tell an
+        // unknown email from a known one with the wrong password.
+        if (!user?.passwordHash || user.status === "DISABLED") return null;
+        if (!(await verifyPassword(password, user.passwordHash))) return null;
+
+        return { id: user.id, email: user.email, name: user.name, image: user.image };
       },
     }),
 
@@ -96,23 +141,43 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
 
     /**
-     * Roles and profile ids ride on the session so that page-level guards never have to
-     * re-query, and `lib/authz` has everything it needs from one argument.
+     * The freshness guarantee. Runs on every request that reads the session, so a role
+     * change, a new profile or a DISABLED status takes effect on the next page load rather
+     * than whenever the token happens to be reissued.
+     *
+     * Returning null clears the session cookie — that is how a disabled account is put out.
      */
-    async session({ session, user }) {
+    async jwt({ token }) {
+      if (!token.sub) return token;
+
       const record = await prisma.user.findUnique({
-        where: { id: user.id },
+        where: { id: token.sub },
         select: {
           role: true,
+          status: true,
           coachProfile: { select: { id: true } },
           clientProfile: { select: { id: true } },
         },
       });
 
-      session.user.id = user.id;
-      session.user.role = record?.role ?? "CLIENT";
-      session.user.coachProfileId = record?.coachProfile?.id ?? null;
-      session.user.clientProfileId = record?.clientProfile?.id ?? null;
+      // Deleted or disabled between requests: drop the session rather than carry it.
+      if (!record || record.status === "DISABLED") return null;
+
+      token.role = record.role;
+      token.coachProfileId = record.coachProfile?.id ?? null;
+      token.clientProfileId = record.clientProfile?.id ?? null;
+      return token;
+    },
+
+    /**
+     * Copies the token fields onto the session so page-level guards never have to re-query,
+     * and `lib/authz` has everything it needs from one argument.
+     */
+    async session({ session, token }) {
+      if (token.sub) session.user.id = token.sub;
+      session.user.role = token.role ?? "CLIENT";
+      session.user.coachProfileId = token.coachProfileId ?? null;
+      session.user.clientProfileId = token.clientProfileId ?? null;
       return session;
     },
   },

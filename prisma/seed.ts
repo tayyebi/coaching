@@ -9,12 +9,19 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { hashPassword, MIN_PASSWORD_LENGTH } from "../lib/password";
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
 });
 
 const OWNER_EMAIL = process.env.SEED_OWNER_EMAIL ?? "owner@coaching.local";
+/**
+ * Optional. With it the owner can sign in with a password straight away, which matters on a
+ * server where SMTP is not configured yet and the magic link would only reach a log file.
+ * Without it the owner is magic-link only, exactly as before.
+ */
+const OWNER_PASSWORD = process.env.SEED_OWNER_PASSWORD ?? "";
 
 /** Saturday(0) through Wednesday(4); the Iranian working week. */
 const WORKING_DAYS = [0, 1, 2, 3, 4];
@@ -24,11 +31,17 @@ async function upsertPerson(params: {
   name: string;
   phone: string;
   role: "OWNER" | "COACH" | "CLIENT";
+  password?: string;
 }) {
+  const { password, ...person } = params;
+  // Re-running the seed with no SEED_OWNER_PASSWORD must not wipe a password set earlier,
+  // so the field is only ever written when there is something to write.
+  const passwordHash = password ? { passwordHash: await hashPassword(password) } : {};
+
   const user = await prisma.user.upsert({
-    where: { email: params.email },
-    update: { name: params.name, phone: params.phone, role: params.role, status: "ACTIVE" },
-    create: { ...params, status: "ACTIVE" },
+    where: { email: person.email },
+    update: { name: person.name, phone: person.phone, role: person.role, status: "ACTIVE", ...passwordHash },
+    create: { ...person, status: "ACTIVE", ...passwordHash },
   });
 
   if (params.role === "CLIENT") {
@@ -55,6 +68,10 @@ async function upsertPerson(params: {
 }
 
 async function main() {
+  if (OWNER_PASSWORD && OWNER_PASSWORD.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`SEED_OWNER_PASSWORD must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+  }
+
   await prisma.practiceSettings.upsert({
     where: { id: 1 },
     update: {},
@@ -72,6 +89,7 @@ async function main() {
     name: "مدیر مرکز",
     phone: "09120000000",
     role: "OWNER",
+    password: OWNER_PASSWORD || undefined,
   });
 
   const coaches = await Promise.all([
@@ -242,7 +260,7 @@ async function main() {
   }
 
   console.log(`\n✓ داده اولیه ساخته شد.`);
-  console.log(`  مدیر:   ${OWNER_EMAIL}`);
+  console.log(`  مدیر:   ${OWNER_EMAIL}${OWNER_PASSWORD ? " (ورود با گذرواژه فعال است)" : ""}`);
   console.log(`  کوچ‌ها:  sara@coaching.local، reza@coaching.local`);
   console.log(`  مراجعان: client1@coaching.local (دارای بسته فعال)، client2، client3`);
   console.log(`\n  برای ورود، ایمیل را در /signin وارد کنید؛ لینک ورود در همین کنسول چاپ می‌شود.\n`);

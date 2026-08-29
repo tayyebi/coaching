@@ -14,7 +14,7 @@ BOLD=$(printf '\033[1m'); DIM=$(printf '\033[2m'); RED=$(printf '\033[31m')
 GREEN=$(printf '\033[32m'); YELLOW=$(printf '\033[33m'); RESET=$(printf '\033[0m')
 
 STEP=0
-TOTAL=9
+TOTAL=10
 
 step()  { STEP=$((STEP + 1)); printf '\n%s[%d/%d] %s%s\n' "$BOLD" "$STEP" "$TOTAL" "$1" "$RESET"; }
 ok()    { printf '  %s✓%s %s\n' "$GREEN" "$RESET" "$1"; }
@@ -257,7 +257,55 @@ if yesno "Configure Google sign-in?" n; then
   fi
 fi
 
-# ---------------------------------------------------------------- 8. write
+# ---------------------------------------------------------------- 8. first owner
+step "First owner"
+info "The only account that can invite everyone else. Created by the seed command printed at the end."
+OWNER_EMAIL=""
+while [ -z "$OWNER_EMAIL" ]; do
+  ask REPLY_OWNER "Owner email" "$([ "$MODE" = production ] && echo '' || echo 'owner@coaching.local')"
+  if printf '%s' "$REPLY_OWNER" | grep -Eq '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'; then
+    OWNER_EMAIL=$(lower "$REPLY_OWNER")
+  else
+    warn "That does not look like an email address."
+  fi
+done
+
+# A password matters most when SMTP is not configured: without one the only way in is the
+# magic link, which in that case is only written to the container log.
+SEED_OWNER_PASSWORD=""
+if yesno "Set a password for the owner? (they can always use the magic link too)" "$([ -z "$EMAIL_SERVER" ] && echo y || echo n)"; then
+  while [ -z "$SEED_OWNER_PASSWORD" ]; do
+    REPLY_PW=""; REPLY_PW2=""
+    printf '  Owner password (at least 10 characters): '
+    IFS= read -rs REPLY_PW || true
+    printf '\n'
+    if [ ${#REPLY_PW} -lt 10 ]; then
+      warn "Use at least 10 characters."
+      continue
+    fi
+    printf '  Repeat it: '
+    IFS= read -rs REPLY_PW2 || true
+    printf '\n'
+    if [ "$REPLY_PW" != "$REPLY_PW2" ]; then
+      warn "They do not match."
+      continue
+    fi
+    # The value is single-quoted in .env — docker compose interpolates $ inside double
+    # quotes, so a password containing one would reach the seed mangled. Single quoting
+    # carries everything except a single quote itself.
+    case $REPLY_PW in
+      *\'*) warn "Avoid the ' character; anything else is fine."; continue ;;
+    esac
+    SEED_OWNER_PASSWORD=$REPLY_PW
+  done
+  ok "Password sign-in will be enabled for $OWNER_EMAIL"
+else
+  if [ -z "$EMAIL_SERVER" ]; then
+    warn "No password and no SMTP: the owner's magic link will only appear in 'docker compose logs web'."
+  fi
+fi
+
+# ---------------------------------------------------------------- 9. write
 step "Review"
 printf '  %-22s %s\n' "mode"             "$MODE"
 printf '  %-22s %s\n' "APP_URL"          "$APP_URL"
@@ -266,6 +314,7 @@ printf '  %-22s %s\n' "database host"    "$DB_HOST"
 printf '  %-22s %s\n' "payments"         "$PAYMENT_PROVIDER"
 printf '  %-22s %s\n' "smtp"             "$([ -n "$EMAIL_SERVER" ] && echo configured || echo 'not configured')"
 printf '  %-22s %s\n' "google sign-in"   "$([ -n "$AUTH_GOOGLE_ID" ] && echo configured || echo 'not configured')"
+printf '  %-22s %s\n' "owner"            "$OWNER_EMAIL$([ -n "$SEED_OWNER_PASSWORD" ] && echo ' (with password)' || echo '')"
 printf '\n'
 yesno "Write .env now?" y || die "Nothing written."
 
@@ -309,6 +358,12 @@ ZARINPAL_BASE_URL="$ZARINPAL_BASE_URL"
 
 # ---- Cron -------------------------------------------------------------------
 CRON_SECRET="$CRON_SECRET"
+
+# ---- First owner ------------------------------------------------------------
+# Read by prisma/seed.ts only. Delete SEED_OWNER_PASSWORD once the owner has signed in;
+# the hash is in the database by then and this plaintext copy is no longer needed.
+SEED_OWNER_EMAIL="$OWNER_EMAIL"
+SEED_OWNER_PASSWORD='$SEED_OWNER_PASSWORD'
 EOF
 chmod 600 "$TMP"
 mv "$TMP" .env
@@ -319,7 +374,11 @@ printf '\n%sNext:%s\n' "$BOLD" "$RESET"
 if [ "$MODE" = production ]; then
   cat <<EOF
   docker compose up -d --build
-  docker compose run --rm -e SEED_OWNER_EMAIL=you@example.com migrate npx tsx prisma/seed.ts
+  docker compose run --rm migrate npx tsx prisma/seed.ts
+
+  The seed reads SEED_OWNER_EMAIL and SEED_OWNER_PASSWORD from the .env just written, and
+  creates $OWNER_EMAIL as the owner. It also creates a demo practice — sample coaches,
+  clients and sessions — so remove those from the app once you are in.
 
   Then point your reverse proxy at 127.0.0.1:${APP_PORT##*:} and add the two cron jobs.
   Full walkthrough: docs/DEPLOYMENT.md

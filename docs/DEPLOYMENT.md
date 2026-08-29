@@ -101,8 +101,14 @@ generates or resets. `web` will not start until it succeeds.
 Sign-up is invite-only and there is no bootstrap UI, so the first owner is seeded directly:
 
 ```bash
-docker compose run --rm -e SEED_OWNER_EMAIL=you@example.com migrate npx tsx prisma/seed.ts
+docker compose run --rm migrate npx tsx prisma/seed.ts
 ```
+
+It reads `SEED_OWNER_EMAIL` from `.env` (`./setup.sh` asks for it). Set `SEED_OWNER_PASSWORD`
+there too and that account can sign in with a password as well as with a magic link — worth
+doing when SMTP is not configured yet, because the magic link would otherwise only reach
+`docker compose logs web`. Once the owner has signed in, clear `SEED_OWNER_PASSWORD` from
+`.env`: the hash is in the database by then.
 
 On a **production** database, seed once and then edit or remove the sample coaches and clients
 through the app. To create only the owner and nothing else, insert the row directly instead:
