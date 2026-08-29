@@ -1,0 +1,18 @@
+# Local development only. Never used on a server.
+#
+# The base compose file keeps Postgres unpublished, because on a server nothing outside the
+# stack should reach it and 5432 is often already taken. Locally the opposite is true: the app
+# runs on the host via `npm run dev`, and Prisma and the tests connect from the host too, so
+# the port has to be reachable.
+#
+# This is a separate file rather than docker-compose.override.yml on purpose — an override is
+# picked up automatically, which would follow a `git pull` onto the server and quietly publish
+# the database there. Using it takes an explicit -f, which `npm run db:up` supplies:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db
+
+services:
+  db:
+    # Loopback-bound. Set DB_PORT in .env if something else on your machine wants 5432.
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"

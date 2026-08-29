@@ -22,15 +22,19 @@ Postgres runs in Docker — nothing to install on the host but Docker and Node.
 
 ```bash
 cp .env.example .env          # then set AUTH_SECRET and CRON_SECRET
-docker compose up -d db       # Postgres on 127.0.0.1:5432, plus coaching_test
+npm run db:up                 # Postgres on 127.0.0.1:5432, plus coaching_test
 npm install
 npm run db:migrate            # applies schema + the exclusion constraint
 npm run db:seed               # owner, 2 coaches, 3 clients, 3 packages
 npm run dev                   # http://localhost:3000
 ```
 
-There is no `psql` on the host; get a shell with
-`docker compose exec db psql -U coaching -d coaching`.
+`npm run db:up` layers `docker-compose.dev.yml` over the base stack to publish Postgres on
+`127.0.0.1:5432`. The base stack does **not** publish it — on a server nothing outside the
+stack should reach the database, and 5432 is often already taken. Set `DB_PORT` in `.env` if
+something on your machine wants 5432.
+
+There is no `psql` on the host; get a shell with `npm run db:psql`.
 
 Sign in at `/signin`. With `EMAIL_SERVER` unset the magic link is **printed to the server
 console** rather than emailed, so no SMTP service is needed in development.

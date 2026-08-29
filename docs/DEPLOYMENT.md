@@ -13,8 +13,13 @@ Nothing needs to be installed on the host except Docker — no Node, no Postgres
 | Service | Binding | Reachable from |
 |---|---|---|
 | `web` | `0.0.0.0:9234` → container `3000` | the internet, via your reverse proxy |
-| `db` | `127.0.0.1:5432` | the server only — never exposed publicly |
+| `db` | **not published** | only `web` and `migrate`, as `db:5432` on the compose network |
 | `migrate` | none | runs and exits |
+
+Postgres has no host port mapping at all. Nothing outside the stack needs it, and leaving it
+unpublished means this stack cannot collide with another Postgres already using 5432 on the
+server. Reach it with `docker compose exec db psql -U coaching -d coaching` when you need a
+shell — that goes through the container, not a host port.
 
 The app is published on **9234**, not 80, on the assumption that the server already runs a
 reverse proxy (nginx, Caddy, Traefik) terminating TLS for one or more sites. Point that proxy
@@ -158,6 +163,14 @@ reaches it over loopback:
 ufw allow 80,443/tcp
 ufw deny 9234/tcp
 ```
+
+There is no database port to firewall: Postgres is unpublished, so it is reachable only from
+the other containers.
+
+> Docker writes its own iptables rules, which bypass ufw for published ports. `ufw deny` alone
+> is not enough — bind `web` to loopback by setting `APP_PORT=127.0.0.1:9234` in `.env` if the
+> proxy runs on the same host. Verify from another machine with
+> `curl http://<server>:9234` and confirm it is refused.
 
 ---
 

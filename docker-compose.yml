@@ -23,9 +23,12 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-    # Bound to loopback: the database must never be reachable from outside the server.
-    ports:
-      - "127.0.0.1:5432:5432"
+    # Deliberately no `ports`. Nothing outside this stack needs the database: `web` and
+    # `migrate` reach it as `db:5432` on the compose network. Publishing it would also
+    # collide with any other Postgres already using 5432 on the server.
+    #
+    # For local development, where host-side tooling (npm run dev, prisma, vitest) does need
+    # to connect, docker-compose.dev.yml adds the mapping. See `npm run db:up`.
 
   # Runs once per `up`, applies committed migrations, then exits. `web` waits for it to
   # succeed, so the app never starts against a schema it does not match — and a failed
