@@ -10,25 +10,33 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
+      # No password. The database has no host port at all (see below), so the only things that
+      # can open a socket to it are the other containers on this compose network — reaching it
+      # from outside means already being inside the Docker host. `trust` is what lets the app
+      # connect without a credential; the isolation, not a password, is the protection.
+      #
+      # This is read by initdb, which runs ONCE, when ./data/postgres is first populated. An
+      # existing data directory keeps the pg_hba.conf it was initialised with — see the README.
+      POSTGRES_HOST_AUTH_METHOD: trust
       TZ: Asia/Tehran
     volumes:
-      - pgdata:/var/lib/postgresql/data
-      # Creates <db>_test on first boot, so integration tests never share the dev database.
-      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+      # All state lives under ./data, next to the checkout: one directory to back up, and one
+      # to delete for a clean start. `docker compose down -v` does not touch a bind mount.
+      - ./data/postgres:/var/lib/postgresql/data
     healthcheck:
       # `web` runs migrations on boot, so it must not start before Postgres accepts queries.
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
-    # Deliberately no `ports`. Nothing outside this stack needs the database: `web` and
-    # `migrate` reach it as `db:5432` on the compose network. Publishing it would also
-    # collide with any other Postgres already using 5432 on the server.
+    # Deliberately no `ports`, and on a server that is load-bearing: with `trust` above, the
+    # unpublished port IS the access control. `web` and `migrate` reach the database as
+    # `db:5432` on the compose network; nothing else can open a socket to it at all. Adding a
+    # `ports:` entry here would expose an unauthenticated Postgres — do not.
     #
-    # For local development, where host-side tooling (npm run dev, prisma, vitest) does need
-    # to connect, docker-compose.dev.yml adds the mapping. See `npm run db:up`.
+    # Anything that needs SQL runs inside the network instead: `docker compose exec db psql`,
+    # or `docker compose run --rm migrate ...` for Prisma and the tests.
 
   # Runs once per `up`, applies committed migrations, then exits. `web` waits for it to
   # succeed, so the app never starts against a schema it does not match — and a failed
@@ -43,11 +51,10 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER}@db:5432/${POSTGRES_DB}?schema=public
       # Unused by `migrate deploy`; present so the same service can run the owner seed:
       #   docker compose run --rm migrate npx tsx prisma/seed.ts
       SEED_OWNER_EMAIL: ${SEED_OWNER_EMAIL:-}
-      SEED_OWNER_PASSWORD: ${SEED_OWNER_PASSWORD:-}
 
   web:
     build: .
@@ -58,7 +65,7 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER}@db:5432/${POSTGRES_DB}?schema=public
       APP_URL: ${APP_URL}
       AUTH_URL: ${AUTH_URL}
       AUTH_SECRET: ${AUTH_SECRET}
@@ -93,10 +100,7 @@ services:
       - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-
-volumes:
-  pgdata:
-  caddy_data:
-  caddy_config:
+      # Certificates and account keys. Losing these means re-issuing every certificate, which
+      # Let's Encrypt rate-limits — they belong in the backup with the database.
+      - ./data/caddy:/data
+      - ./data/caddy-config:/config

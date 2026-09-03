@@ -35,8 +35,6 @@ model User {
   name          String?
   phone         String?
   image         String?
-  /// Set only for accounts that use password sign-in. Null means magic link or Google only.
-  passwordHash  String?
   role          Role       @default(CLIENT)
   status        UserStatus @default(INVITED)
   createdAt     DateTime   @default(now()) @db.Timestamptz(3)

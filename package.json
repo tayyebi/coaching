@@ -3,23 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev": "npm run db:up",
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "pretest": "npm run db:up",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "db:up": "docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db",
-    "db:down": "docker compose stop db",
-    "db:psql": "docker compose exec db psql -U coaching -d coaching",
-    "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy",
-    "db:seed": "tsx prisma/seed.ts",
-    "db:studio": "prisma studio",
-    "db:reset": "prisma migrate reset"
+    "seed": "docker compose run --rm migrate npx tsx prisma/seed.ts",
+    "psql": "docker compose exec db psql -U coaching -d coaching",
+    "logs": "docker compose logs -f web"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.3",
@@ -46,8 +37,7 @@
     "prisma": "^7.10.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.12",
-    "typescript": "^5",
-    "vitest": "^4.1.11"
+    "typescript": "^5"
   },
   "allowScripts": {
     "@prisma/engines@7.10.0": true,

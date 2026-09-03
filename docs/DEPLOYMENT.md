@@ -16,10 +16,17 @@ Nothing needs to be installed on the host except Docker — no Node, no Postgres
 | `db` | **not published** | only `web` and `migrate`, as `db:5432` on the compose network |
 | `migrate` | none | runs and exits |
 
-Postgres has no host port mapping at all. Nothing outside the stack needs it, and leaving it
-unpublished means this stack cannot collide with another Postgres already using 5432 on the
-server. Reach it with `docker compose exec db psql -U coaching -d coaching` when you need a
-shell — that goes through the container, not a host port.
+Postgres has no host port mapping at all, and no password: `POSTGRES_HOST_AUTH_METHOD=trust`
+plus an unpublished port means the compose network *is* the access control. Only `web` and
+`migrate` can open a socket to it. Reach it with `docker compose exec db psql -U coaching -d
+coaching` when you need a shell — that goes through the container, not a host port.
+
+> Never add a `ports:` entry to the `db` service. It would publish a Postgres that accepts
+> every connection without a credential.
+
+All state lives in **`./data`** next to the checkout — `./data/postgres` for the database, and
+`./data/caddy` for certificates when the `tls` profile is used. Bind mounts, not named volumes:
+`docker compose down -v` cannot wipe them, and a backup is a directory you can see.
 
 The app is published on **9234**, not 80, on the assumption that the server already runs a
 reverse proxy (nginx, Caddy, Traefik) terminating TLS for one or more sites. Point that proxy
@@ -53,23 +60,18 @@ cd coaching
 ```
 
 `setup.sh` is the recommended path. It checks prerequisites, asks for the public URL, port,
-merchant id, and SMTP details, validates each answer, generates `AUTH_SECRET`, `CRON_SECRET`,
-and a database password, and writes `.env` only after every step passes. It also does two
-things that are easy to get wrong by hand: it sets the database host to `db` for production
-(not `localhost`), and it percent-encodes the password inside `DATABASE_URL` so punctuation
-cannot split the URL.
+merchant id, SMTP details and the owner's email, validates each answer, generates `AUTH_SECRET`
+and `CRON_SECRET`, and writes `.env` only after every step passes. There is one mode —
+production — so there is nothing to choose between.
 
 To write `.env` by hand instead, copy `.env.example`. The values that must change:
 
 ```bash
-# A strong database password, and the SAME password inside DATABASE_URL.
-POSTGRES_PASSWORD=<strong password>
-DATABASE_URL="postgresql://coaching:<strong password>@db:5432/coaching?schema=public"
-
-# The public HTTPS origin. Magic-link emails and the Zarinpal callback are built from it.
+# The public HTTPS origin. Sign-in links and the Zarinpal callback are built from it.
 APP_URL="https://coaching.example.com"
 AUTH_URL="https://coaching.example.com"
 
+# Sessions last five years and are signed with this. Keep it — changing it logs everyone out.
 AUTH_SECRET="<openssl rand -base64 32>"
 CRON_SECRET="<openssl rand -hex 32>"
 
@@ -77,14 +79,16 @@ CRON_SECRET="<openssl rand -hex 32>"
 PAYMENT_PROVIDER="zarinpal"
 ZARINPAL_MERCHANT_ID="<36-character merchant id>"
 
-# Magic-link delivery. With this empty, links are printed to the container log instead of
-# being emailed — fine for a first smoke test, not for real users.
+# Optional. Sign-in links are printed to the log either way; this adds email delivery.
 EMAIL_SERVER="smtp://user:pass@smtp.example.com:587"
 EMAIL_FROM="no-reply@coaching.example.com"
+
+# Who the seed makes the owner.
+SEED_OWNER_EMAIL="you@example.com"
 ```
 
-> Inside Docker the database host is **`db`**, not `localhost`. The `.env.example` default uses
-> `localhost` because that is what local development needs.
+> `DATABASE_URL` needs no password and points at **`db`**, the service name — not `localhost`:
+> `postgresql://coaching@db:5432/coaching?schema=public`.
 
 Then:
 
@@ -96,33 +100,29 @@ docker compose ps          # db healthy, migrate exited 0, web healthy
 `migrate` runs `prisma migrate deploy`, which only applies committed migrations — it never
 generates or resets. `web` will not start until it succeeds.
 
-### Create the first user
+### Create the first user, and sign in
 
-Sign-up is invite-only and there is no bootstrap UI, so the first owner is seeded directly:
+Sign-up is invite-only and there is no bootstrap UI, so the first owner is seeded directly. The
+seed reads `SEED_OWNER_EMAIL` from `.env`, creates that one account, and is safe to re-run:
 
 ```bash
 docker compose run --rm migrate npx tsx prisma/seed.ts
 ```
 
-It reads `SEED_OWNER_EMAIL` from `.env` (`./setup.sh` asks for it). Set `SEED_OWNER_PASSWORD`
-there too and that account can sign in with a password as well as with a magic link — worth
-doing when SMTP is not configured yet, because the magic link would otherwise only reach
-`docker compose logs web`. Once the owner has signed in, clear `SEED_OWNER_PASSWORD` from
-`.env`: the hash is in the database by then.
-
-On a **production** database, seed once and then edit or remove the sample coaches and clients
-through the app. To create only the owner and nothing else, insert the row directly instead:
+There are no passwords anywhere. Enter that email at `https://coaching.example.com/signin`,
+then read the link out of the log — it is **always** printed there, whether or not SMTP is
+configured:
 
 ```bash
-docker compose exec db psql -U coaching -d coaching -c \
-  "INSERT INTO \"User\" (id,email,name,role,status,\"createdAt\",\"updatedAt\")
-   VALUES (gen_random_uuid()::text,'you@example.com','Your Name','OWNER','ACTIVE',now(),now());
-   INSERT INTO \"CoachProfile\" (id,\"userId\")
-   SELECT gen_random_uuid()::text, id FROM \"User\" WHERE email='you@example.com';"
+docker compose logs web | tail -20
 ```
 
-Then sign in at `https://coaching.example.com/signin` and invite everyone else from
-**مراجعان → دعوت عضو جدید**.
+Anyone who can read that log can sign in as anyone, which is the same trust boundary as the
+Docker host itself. Keep shell access to the server to people who are already administrators.
+
+Once in, invite everyone else from **مراجعان → دعوت عضو جدید**, and set up packages and
+availability in the app. The session lasts five years and survives redeploys, so this is
+normally done once.
 
 ---
 
@@ -308,7 +308,9 @@ exactly once.
 
 ## 6. Backups
 
-The database is the only stateful part. Everything else is rebuildable from the repo.
+Everything stateful is under `./data`. A `pg_dump` is the portable form of the database and is
+what the script below takes; `./data/caddy` (certificates) is worth copying too if the `tls`
+profile is in use.
 
 ```bash
 # /usr/local/bin/coaching-backup.sh
@@ -356,6 +358,26 @@ docker compose up -d --build
 Note that a rollback does **not** undo a migration. If a release changed the schema
 destructively, restore the database from backup as well.
 
+### Moving an install that predates `./data`
+
+Earlier versions kept the database in a named volume (`coaching_pgdata`) and used a password.
+The data directory carries its own `pg_hba.conf`, written when it was first initialised, so
+switching to passwordless auth means starting a fresh directory and restoring a dump into it:
+
+```bash
+cd /srv/coaching
+docker compose exec -T db pg_dump -U coaching coaching | gzip > pre-move.sql.gz
+docker compose down
+git pull
+docker compose up -d db                    # initialises ./data/postgres, no password
+gunzip -c pre-move.sql.gz | docker compose exec -T db psql -U coaching -d coaching
+docker compose up -d --build               # migrate applies what is new, then web starts
+docker volume rm coaching_pgdata           # only once the app is verified working
+```
+
+Keep `pre-move.sql.gz` until you have signed in and clicked around. Everyone stays logged in
+across this, provided `AUTH_SECRET` in `.env` is not regenerated.
+
 ---
 
 ## 8. Going-live checklist
@@ -363,11 +385,11 @@ destructively, restore the database from backup as well.
 - [ ] Domain resolves to the server; certificate issued and auto-renewing
 - [ ] `APP_URL` and `AUTH_URL` are the `https://` origin, no trailing slash
 - [ ] `AUTH_SECRET` and `CRON_SECRET` generated fresh (not the example values)
-- [ ] `POSTGRES_PASSWORD` changed **and** matching inside `DATABASE_URL`
 - [ ] Port 9234 firewalled off from the internet
 - [ ] `PAYMENT_PROVIDER=zarinpal` and merchant id set
 - [ ] `/dev/gateway` returns 404 (it refuses to render once the provider is zarinpal)
-- [ ] `EMAIL_SERVER` set — otherwise magic links only appear in the container log
+- [ ] `EMAIL_SERVER` set — otherwise sign-in links only appear in the container log
+- [ ] `./data` included in the backup, and excluded from anything world-readable
 - [ ] Both cron jobs installed and returning 200
 - [ ] Nightly backup installed, and one restore rehearsed
 - [ ] One real end-to-end purchase completed and the credits confirmed
@@ -394,7 +416,7 @@ docker compose exec db psql -U coaching -d coaching -c \
 |---|---|
 | `web` restarting, `migrate` exited non-zero | Migration failed. Read `docker compose logs migrate`; the app is intentionally held back. |
 | Sign-in redirects to `http://` and loses the session | Proxy is not sending `X-Forwarded-Proto`, or `AUTH_URL` is not the https origin. |
-| Magic-link email never arrives | `EMAIL_SERVER` empty — the link is in `docker compose logs web`. |
+| Magic-link email never arrives | `EMAIL_SERVER` empty, or delivery failed — the link is always in `docker compose logs web`. |
 | Payment succeeds but no credits | Check `reconcile-payments` cron is running; settlement is idempotent and will catch up. |
-| `password authentication failed` | `POSTGRES_PASSWORD` and the password inside `DATABASE_URL` disagree. |
-| Changed `POSTGRES_PASSWORD` had no effect | Postgres only reads it when the volume is first created. Change it with `ALTER ROLE`, or recreate the volume. |
+| `password authentication failed` | `./data/postgres` predates the switch to passwordless auth. Either keep the password in `DATABASE_URL`, or start a fresh data directory from a dump. |
+| Everyone logged out after a deploy | `AUTH_SECRET` changed — usually `./setup.sh` re-run on an existing install. Restore it from the `.env.backup.*` it wrote. |
