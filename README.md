@@ -63,27 +63,21 @@ who are already administrators.
   a socket to it are the other containers. The isolation is the protection, and
   `POSTGRES_HOST_AUTH_METHOD=trust` is what lets the app connect. Never add a `ports:` entry to
   the `db` service — that would publish an unauthenticated Postgres.
-- **All state is in `./data`** — `./data/postgres`, plus `./data/caddy` if you use the TLS
-  profile. Bind mounts, not named volumes, so `docker compose down -v` cannot wipe them. It is
-  gitignored, and it is the only thing here worth backing up.
+- **All state is in `./data`** — just `./data/postgres`. A bind mount, not a named volume, so
+  `docker compose down -v` cannot wipe it. It is gitignored, and it is the only thing here worth
+  backing up.
 
 ## Behind a proxy
 
-The app listens on `127.0.0.1:9234` and expects your existing nginx/Caddy to terminate TLS and
-forward to it. `proxy_set_header Host $host` and `X-Forwarded-Proto $scheme` are both required —
-the first selects coach landing pages by domain, the second keeps Auth.js from redirecting
-sign-ins to `http://` and dropping the cookie. Config for both proxies is in
+The app only ever serves plain HTTP, on `127.0.0.1:9234` — this stack does not terminate TLS
+itself. Put your own reverse proxy (nginx or otherwise) in front of it. `proxy_set_header Host
+$host` and `X-Forwarded-Proto $scheme` are both required — the first selects coach landing pages
+by domain, the second keeps Auth.js from redirecting sign-ins to `http://` and dropping the
+cookie. Example config is in
 [docs/DEPLOYMENT.md §3](docs/DEPLOYMENT.md#3-reverse-proxy).
 
-If the server has nothing on 80/443, the stack can terminate TLS itself. Set your hostname in
-`Caddyfile`, then:
-
-```bash
-docker compose --profile tls up -d
-```
-
-**Zarinpal will not call back to a plain-HTTP origin.** Get TLS working before switching
-`PAYMENT_PROVIDER` to `zarinpal`.
+**Zarinpal will not call back to a plain-HTTP origin.** Get TLS working at the proxy before
+switching `PAYMENT_PROVIDER` to `zarinpal`.
 
 ## Two cron jobs, on the host
 
@@ -127,8 +121,7 @@ The same commands are wrapped as `npm run seed`, `npm run psql` and `npm run log
 around; nothing here needs it.
 
 **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** is the full guide: port layout, proxy config, coach
-custom domains and on-demand TLS, backups and restores, a go-live checklist, and a
-troubleshooting table.
+custom domains, backups and restores, a go-live checklist, and a troubleshooting table.
 
 ---
 

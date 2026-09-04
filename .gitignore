@@ -34,7 +34,7 @@ yarn-error.log*
 .env*
 !.env.example
 
-# Runtime state: the Postgres data directory and Caddy's certificates.
+# Runtime state: the Postgres data directory.
 /data/
 
 # vercel

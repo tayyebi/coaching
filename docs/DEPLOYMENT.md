@@ -24,30 +24,19 @@ coaching` when you need a shell — that goes through the container, not a host 
 > Never add a `ports:` entry to the `db` service. It would publish a Postgres that accepts
 > every connection without a credential.
 
-All state lives in **`./data`** next to the checkout — `./data/postgres` for the database, and
-`./data/caddy` for certificates when the `tls` profile is used. Bind mounts, not named volumes:
-`docker compose down -v` cannot wipe them, and a backup is a directory you can see.
+All state lives in **`./data`** next to the checkout — just `./data/postgres` for the database.
+A bind mount, not a named volume: `docker compose down -v` cannot wipe it, and a backup is a
+directory you can see.
 
-The app is published on **9234**, not 80, on the assumption that the server already runs a
-reverse proxy (nginx, Caddy, Traefik) terminating TLS for one or more sites. Point that proxy
-at `127.0.0.1:9234`.
+The app is published on **9234**, not 80, and speaks plain HTTP only — this stack does not
+terminate TLS itself, on the assumption that the server already runs a reverse proxy (nginx or
+otherwise) terminating TLS for one or more sites. Point that proxy at `127.0.0.1:9234`.
 
 > **Zarinpal will not call back to a plain-HTTP origin.** TLS must work before payments do.
 > Get the domain resolving and the certificate issued *before* switching `PAYMENT_PROVIDER`
 > to `zarinpal`.
 
 Change the port by setting `APP_PORT` in `.env`.
-
-### If the server has nothing on 80/443
-
-This stack can terminate TLS itself. Set your hostname in `Caddyfile`, then bring it up with
-the `tls` profile — Caddy takes 80/443 and provisions a certificate automatically:
-
-```bash
-docker compose --profile tls up -d
-```
-
-Do **not** use that profile if nginx or another proxy already owns those ports.
 
 ---
 
@@ -158,15 +147,6 @@ server {
 }
 ```
 
-### Caddy (already on the host)
-
-```caddyfile
-coaching.example.com {
-	encode gzip
-	reverse_proxy 127.0.0.1:9234
-}
-```
-
 ### Firewall
 
 Only 80/443 should be open. Port 9234 must **not** be reachable from the internet — the proxy
@@ -221,30 +201,13 @@ Coaches enter the domain **without** scheme or `www.`: `sara-coaching.ir`, not
 
 New coach domains appear whenever a coach adds one, so certificates cannot be listed up front.
 
-**Caddy** (either the `tls` profile in this repo, or Caddy on the host) handles this with
-on-demand issuance. The bundled `Caddyfile` is already configured, including the mandatory
-`ask` endpoint — without it Caddy would attempt issuance for any hostname aimed at the server,
-which is both an abuse vector and a quick way to exhaust Let's Encrypt rate limits:
+If your reverse proxy supports on-demand ACME issuance with an authorising callback, point it
+at `http://web:3000/api/landing/verify-domain`. It answers 200 only for a domain some coach has
+registered and enabled, and 404 otherwise — the mandatory check that keeps the proxy from
+attempting issuance for any hostname aimed at the server, which is both an abuse vector and a
+quick way to exhaust Let's Encrypt rate limits.
 
-```caddyfile
-{
-	on_demand_tls {
-		ask http://web:3000/api/landing/verify-domain
-	}
-}
-
-:443 {
-	tls {
-		on_demand
-	}
-	reverse_proxy web:3000
-}
-```
-
-`/api/landing/verify-domain?domain=<host>` answers 200 only for a domain some coach has
-registered and enabled, and 404 otherwise.
-
-**nginx** has no equivalent, so each domain needs its own certificate and server block:
+**nginx** has no on-demand mode, so each domain needs its own certificate and server block:
 
 ```bash
 certbot --nginx -d sara-coaching.ir -d www.sara-coaching.ir
@@ -309,8 +272,7 @@ exactly once.
 ## 6. Backups
 
 Everything stateful is under `./data`. A `pg_dump` is the portable form of the database and is
-what the script below takes; `./data/caddy` (certificates) is worth copying too if the `tls`
-profile is in use.
+what the script below takes.
 
 ```bash
 # /usr/local/bin/coaching-backup.sh

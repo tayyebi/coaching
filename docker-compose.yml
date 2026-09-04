@@ -1,8 +1,7 @@
 # Production stack. See docs/DEPLOYMENT.md for the full server walkthrough.
 #
-# By default the app is published on APP_PORT (9234) and expects TLS to be terminated by a
-# reverse proxy already running on the server. If you want this stack to handle TLS itself,
-# bring it up with `--profile tls` to add Caddy on 80/443 instead.
+# The app is published on APP_PORT (9234) over plain HTTP and expects TLS to be terminated by
+# a reverse proxy already running on the server — this stack does not terminate TLS itself.
 
 services:
   db:
@@ -87,20 +86,3 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
-
-  # Optional. Only starts with `--profile tls`, for a server with nothing else on 80/443.
-  caddy:
-    image: caddy:2-alpine
-    profiles: ["tls"]
-    restart: unless-stopped
-    depends_on:
-      - web
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      # Certificates and account keys. Losing these means re-issuing every certificate, which
-      # Let's Encrypt rate-limits — they belong in the backup with the database.
-      - ./data/caddy:/data
-      - ./data/caddy-config:/config
