@@ -30,39 +30,23 @@ services:
       timeout: 5s
       retries: 10
     # Deliberately no `ports`, and on a server that is load-bearing: with `trust` above, the
-    # unpublished port IS the access control. `web` and `migrate` reach the database as
-    # `db:5432` on the compose network; nothing else can open a socket to it at all. Adding a
-    # `ports:` entry here would expose an unauthenticated Postgres — do not.
+    # unpublished port IS the access control. Only `web` reaches the database, as `db:5432`
+    # on the compose network; nothing else can open a socket to it at all. Adding a `ports:`
+    # entry here would expose an unauthenticated Postgres — do not.
     #
     # Anything that needs SQL runs inside the network instead: `docker compose exec db psql`,
-    # or `docker compose run --rm migrate ...` for Prisma and the tests.
-
-  # Runs once per `up`, applies committed migrations, then exits. `web` waits for it to
-  # succeed, so the app never starts against a schema it does not match — and a failed
-  # migration surfaces as a failed container rather than a crash-looping app.
-  migrate:
-    build:
-      context: .
-      target: builder
-    restart: "no"
-    command: ["npx", "prisma", "migrate", "deploy"]
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}@db:5432/${POSTGRES_DB}?schema=public
-      # Unused by `migrate deploy`; present so the same service can run the owner seed:
-      #   docker compose run --rm migrate npx tsx prisma/seed.ts
-      SEED_OWNER_EMAIL: ${SEED_OWNER_EMAIL:-}
+    # or `docker compose run --rm web ...` for Prisma and one-off scripts.
 
   web:
     build: .
     restart: unless-stopped
+    # `docker-entrypoint.sh` runs `prisma migrate deploy` before the server starts — there is
+    # no separate one-shot migration service. If a migration fails the container exits and
+    # `restart: unless-stopped` keeps retrying, which surfaces as a crash-looping `web` rather
+    # than a silently stale schema.
     depends_on:
       db:
         condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}@db:5432/${POSTGRES_DB}?schema=public
       APP_URL: ${APP_URL}
@@ -85,4 +69,6 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 20s
+      # Covers `prisma migrate deploy` running before the server starts listening, on top of
+      # the server's own boot time.
+      start_period: 30s

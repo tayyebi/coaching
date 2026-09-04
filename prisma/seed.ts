@@ -4,7 +4,7 @@
  * Sign-up is invite-only and there is no bootstrap screen, so one account has to be made from
  * outside the app; everyone else is invited from inside it. Idempotent — safe to re-run.
  *
- *   docker compose run --rm migrate npx tsx prisma/seed.ts
+ *   docker compose run --rm web npx tsx prisma/seed.ts
  *
  * The owner has no password. They sign in with a link, which the app prints to
  * `docker compose logs web` as well as emailing when EMAIL_SERVER is set.

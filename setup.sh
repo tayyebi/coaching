@@ -262,7 +262,7 @@ ok ".env written (permissions 600)"
 printf '\n%sNext:%s\n' "$BOLD" "$RESET"
 cat <<EOF
   docker compose up -d --build
-  docker compose run --rm migrate npx tsx prisma/seed.ts
+  docker compose run --rm web npx tsx prisma/seed.ts
 
   The seed creates $OWNER_EMAIL as the owner and nothing else. To sign in, enter that
   address at ${APP_URL}/signin, then read the link from:

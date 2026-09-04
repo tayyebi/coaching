@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "seed": "docker compose run --rm migrate npx tsx prisma/seed.ts",
+    "seed": "docker compose run --rm web npx tsx prisma/seed.ts",
     "psql": "docker compose exec db psql -U coaching -d coaching",
     "logs": "docker compose logs -f web"
   },

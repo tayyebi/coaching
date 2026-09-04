@@ -19,12 +19,12 @@ git clone https://github.com/tayyebi/coaching.git /srv/coaching
 cd /srv/coaching
 ./setup.sh                                              # asks a few questions, writes .env
 docker compose up -d --build                            # first build takes a few minutes
-docker compose run --rm migrate npx tsx prisma/seed.ts  # creates the owner account
+docker compose run --rm web npx tsx prisma/seed.ts      # creates the owner account
 ```
 
-`docker compose ps` should show `db` healthy, `migrate` exited 0, and `web` healthy. If
-`migrate` exited non-zero, `web` is being held back on purpose — read
-`docker compose logs migrate`.
+`docker compose ps` should show `db` and `web` both healthy. `web` applies any pending
+migrations on boot, before it starts serving, so if it is stuck restarting instead the
+migration failed — read `docker compose logs web`.
 
 `./setup.sh` asks for the public URL, the port, the Zarinpal merchant id, SMTP (optional) and
 the owner's email; it generates the secrets and writes `.env` only once every answer validates.
@@ -57,8 +57,8 @@ who are already administrators.
 
 ## How it is wired
 
-- Three containers: `db` (Postgres 16), `migrate` (applies migrations, then exits — `web` waits
-  for it to succeed), and `web`, published on **port 9234**.
+- Two containers: `db` (Postgres 16) and `web`, published on **port 9234** — `web` applies any
+  pending migrations on boot, before it starts serving.
 - **The database has no password.** It has no host port either, so the only things that can open
   a socket to it are the other containers. The isolation is the protection, and
   `POSTGRES_HOST_AUTH_METHOD=trust` is what lets the app connect. Never add a `ports:` entry to
@@ -99,19 +99,18 @@ git pull
 docker compose up -d --build
 ```
 
-`migrate` applies any new migrations before `web` restarts, `.env` is untouched, and everyone
-stays logged in. Back up first if the release touches the schema — a `git checkout
+`web` applies any new migrations on boot before it starts serving again, `.env` is untouched,
+and everyone stays logged in. Back up first if the release touches the schema — a `git checkout
 <previous-tag>` rollback does not undo a migration.
 
 ## Day-to-day commands
 
 ```bash
 docker compose ps                                      # what is running
-docker compose logs -f web                             # app log — and every sign-in link
-docker compose logs migrate                            # last migration run
+docker compose logs -f web                             # app log — migrations at boot, and every sign-in link
 docker compose restart web
 docker compose exec db psql -U coaching -d coaching    # a psql shell
-docker compose run --rm migrate npx tsx prisma/seed.ts # re-assert the owner account
+docker compose run --rm web npx tsx prisma/seed.ts     # re-assert the owner account
 
 # Backup. ./data/postgres is the live directory; a dump is the portable form.
 docker compose exec -T db pg_dump -U coaching coaching | gzip > coaching-$(date +%F).sql.gz
@@ -135,16 +134,17 @@ npm run typecheck
 npm run lint
 ```
 
-Anything that needs SQL runs inside the stack, because the database has no host port. The
-`migrate` service is built from the `builder` stage — source plus dev dependencies — so it is
-also the way to run Prisma, the seed, or any one-off script:
+Anything that needs SQL runs inside the stack, because the database has no host port. `web`'s
+image carries the full `node_modules`, Prisma CLI included, precisely so its
+`docker-entrypoint.sh` can run its own migrations on boot; the same image is the way to run the
+seed or any one-off script:
 
 ```bash
-docker compose run --rm migrate npx prisma migrate deploy
-docker compose run --rm migrate npx tsx prisma/seed.ts
+docker compose run --rm web npx prisma migrate deploy
+docker compose run --rm web npx tsx prisma/seed.ts
 ```
 
-Rebuild it (`docker compose build migrate`) after changing code you want it to run.
+Rebuild it (`docker compose build web`) after changing code you want it to run.
 
 ## Stack
 

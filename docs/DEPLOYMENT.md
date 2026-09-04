@@ -1,8 +1,8 @@
 # Deployment guide
 
-Running the coaching app on a server with Docker. The stack is three containers: `db`
-(Postgres 16), `migrate` (one-shot, applies migrations then exits), and `web` (the Next.js
-app, published on **port 9234**).
+Running the coaching app on a server with Docker. The stack is two containers: `db`
+(Postgres 16) and `web` (the Next.js app, published on **port 9234**) — `web` applies any
+pending migrations on boot, before it starts serving.
 
 Nothing needs to be installed on the host except Docker — no Node, no Postgres.
 
@@ -13,12 +13,11 @@ Nothing needs to be installed on the host except Docker — no Node, no Postgres
 | Service | Binding | Reachable from |
 |---|---|---|
 | `web` | `0.0.0.0:9234` → container `3000` | the internet, via your reverse proxy |
-| `db` | **not published** | only `web` and `migrate`, as `db:5432` on the compose network |
-| `migrate` | none | runs and exits |
+| `db` | **not published** | only `web`, as `db:5432` on the compose network |
 
 Postgres has no host port mapping at all, and no password: `POSTGRES_HOST_AUTH_METHOD=trust`
-plus an unpublished port means the compose network *is* the access control. Only `web` and
-`migrate` can open a socket to it. Reach it with `docker compose exec db psql -U coaching -d
+plus an unpublished port means the compose network *is* the access control. Only `web` can
+open a socket to it. Reach it with `docker compose exec db psql -U coaching -d
 coaching` when you need a shell — that goes through the container, not a host port.
 
 > Never add a `ports:` entry to the `db` service. It would publish a Postgres that accepts
@@ -83,11 +82,13 @@ Then:
 
 ```bash
 docker compose up -d --build
-docker compose ps          # db healthy, migrate exited 0, web healthy
+docker compose ps          # db healthy, web healthy
 ```
 
-`migrate` runs `prisma migrate deploy`, which only applies committed migrations — it never
-generates or resets. `web` will not start until it succeeds.
+`web` runs `prisma migrate deploy` on every boot, before it starts serving — it only applies
+committed migrations, never generates or resets. A failed migration makes the container exit,
+so `restart: unless-stopped` keeps retrying until whatever is wrong (usually `db` not yet
+reachable) clears; `docker compose logs web` shows the attempt.
 
 ### Create the first user, and sign in
 
@@ -95,7 +96,7 @@ Sign-up is invite-only and there is no bootstrap UI, so the first owner is seede
 seed reads `SEED_OWNER_EMAIL` from `.env`, creates that one account, and is safe to re-run:
 
 ```bash
-docker compose run --rm migrate npx tsx prisma/seed.ts
+docker compose run --rm web npx tsx prisma/seed.ts
 ```
 
 There are no passwords anywhere. Enter that email at `https://coaching.example.com/signin`,
@@ -307,8 +308,8 @@ git pull
 docker compose up -d --build
 ```
 
-`migrate` applies any new migrations before `web` restarts. Take a backup first if the release
-contains schema changes.
+`web` applies any new migrations on boot, before it starts serving again. Take a backup first
+if the release contains schema changes.
 
 Roll back:
 
@@ -333,7 +334,7 @@ docker compose down
 git pull
 docker compose up -d db                    # initialises ./data/postgres, no password
 gunzip -c pre-move.sql.gz | docker compose exec -T db psql -U coaching -d coaching
-docker compose up -d --build               # migrate applies what is new, then web starts
+docker compose up -d --build               # web applies what is new, then starts serving
 docker volume rm coaching_pgdata           # only once the app is verified working
 ```
 
@@ -362,8 +363,7 @@ across this, provided `AUTH_SECRET` in `.env` is not regenerated.
 
 ```bash
 docker compose ps                     # what is running
-docker compose logs -f web            # app logs
-docker compose logs migrate           # last migration run
+docker compose logs -f web            # app logs, including migrations run at boot
 docker compose restart web
 docker compose exec db psql -U coaching -d coaching   # a psql shell
 
@@ -376,7 +376,7 @@ docker compose exec db psql -U coaching -d coaching -c \
 
 | Symptom | Cause |
 |---|---|
-| `web` restarting, `migrate` exited non-zero | Migration failed. Read `docker compose logs migrate`; the app is intentionally held back. |
+| `web` crash-looping right after `db` goes healthy | Migration failed. `web` runs `prisma migrate deploy` before serving, on every start — read `docker compose logs web`. |
 | Sign-in redirects to `http://` and loses the session | Proxy is not sending `X-Forwarded-Proto`, or `AUTH_URL` is not the https origin. |
 | Magic-link email never arrives | `EMAIL_SERVER` empty, or delivery failed — the link is always in `docker compose logs web`. |
 | Payment succeeds but no credits | Check `reconcile-payments` cron is running; settlement is idempotent and will catch up. |
