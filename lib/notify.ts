@@ -19,23 +19,37 @@ export async function sendEmail(message: Notification): Promise<void> {
   }
 
   const port = Number(process.env.SMTP_PORT) || 587;
-  const { createTransport } = await import("nodemailer");
-  const transport = createTransport({
-    host: process.env.SMTP_HOST,
-    port,
-    secure: port === 465,
-    auth: process.env.SMTP_USER
-      ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
-      : undefined,
-  });
-  await transport.sendMail({
-    to: message.to,
-    from: process.env.EMAIL_FROM,
-    subject: message.subject,
-    text: message.text,
-    html: `<div dir="rtl" style="font-family:Tahoma,sans-serif;line-height:2">${message.text
-      .split("\n")
-      .map((line) => `<p>${line}</p>`)
-      .join("")}</div>`,
-  });
+  console.log(
+    `[email] sending "${message.subject}" to ${message.to} via ${process.env.SMTP_HOST}:${port}...`,
+  );
+  try {
+    const { createTransport } = await import("nodemailer");
+    const transport = createTransport({
+      host: process.env.SMTP_HOST,
+      port,
+      secure: port === 465,
+      auth: process.env.SMTP_USER
+        ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
+        : undefined,
+    });
+    const info = await transport.sendMail({
+      to: message.to,
+      from: process.env.EMAIL_FROM,
+      subject: message.subject,
+      text: message.text,
+      html: `<div dir="rtl" style="font-family:Tahoma,sans-serif;line-height:2">${message.text
+        .split("\n")
+        .map((line) => `<p>${line}</p>`)
+        .join("")}</div>`,
+    });
+    console.log(`[email] sent to ${message.to}: messageId=${info.messageId}`);
+  } catch (error) {
+    // The reminders cron already claims its NotificationLog row before calling this — a
+    // thrown error here would crash the whole sweep and, since the row is already claimed,
+    // that reminder would never be retried. Log it and move on instead.
+    console.error(
+      `[email] failed to send "${message.subject}" to ${message.to}:`,
+      error instanceof Error ? error.message : error,
+    );
+  }
 }

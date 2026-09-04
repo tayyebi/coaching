@@ -137,27 +137,42 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         console.log(`\n  لینک ورود برای ${identifier}:\n  ${url}\n  کد ورود: ${code}\n`);
         if (!process.env.SMTP_HOST) return;
 
-        const { createTransport } = await import("nodemailer");
-        const transport = createTransport({
-          host: process.env.SMTP_HOST,
-          port: SMTP_PORT,
-          secure: SMTP_PORT === 465,
-          auth: process.env.SMTP_USER
-            ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
-            : undefined,
-        });
-        await transport.sendMail({
-          to: identifier,
-          from: provider.from,
-          subject: "لینک ورود به مرکز کوچینگ",
-          text: `برای ورود روی این نشانی بروید:\n${url}\n\nیا این کد را در صفحه ورود وارد کنید: ${code}\n`,
-          html: `<div dir="rtl" style="font-family:Tahoma,sans-serif;line-height:2">
-            <p>برای ورود به مرکز کوچینگ روی دکمه زیر بزنید:</p>
-            <p><a href="${url}" style="background:#0f766e;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none">ورود</a></p>
-            <p>یا این کد را در صفحه ورود وارد کنید: <b style="font-size:20px;letter-spacing:4px">${code}</b></p>
-            <p style="color:#666;font-size:13px">اگر این درخواست از سوی شما نبوده، این ایمیل را نادیده بگیرید.</p>
-          </div>`,
-        });
+        // Best-effort on top of the log line above, which already works regardless — so a
+        // delivery failure is caught and logged here, never rethrown. Letting it propagate
+        // used to surface as an AuthError on the sign-in page even though the code/link were
+        // already usable, which read as sign-in being broken when only email delivery was.
+        console.log(
+          `[email] sending sign-in email to ${identifier} via ${process.env.SMTP_HOST}:${SMTP_PORT}...`,
+        );
+        try {
+          const { createTransport } = await import("nodemailer");
+          const transport = createTransport({
+            host: process.env.SMTP_HOST,
+            port: SMTP_PORT,
+            secure: SMTP_PORT === 465,
+            auth: process.env.SMTP_USER
+              ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
+              : undefined,
+          });
+          const info = await transport.sendMail({
+            to: identifier,
+            from: provider.from,
+            subject: "لینک ورود به مرکز کوچینگ",
+            text: `برای ورود روی این نشانی بروید:\n${url}\n\nیا این کد را در صفحه ورود وارد کنید: ${code}\n`,
+            html: `<div dir="rtl" style="font-family:Tahoma,sans-serif;line-height:2">
+              <p>برای ورود به مرکز کوچینگ روی دکمه زیر بزنید:</p>
+              <p><a href="${url}" style="background:#0f766e;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none">ورود</a></p>
+              <p>یا این کد را در صفحه ورود وارد کنید: <b style="font-size:20px;letter-spacing:4px">${code}</b></p>
+              <p style="color:#666;font-size:13px">اگر این درخواست از سوی شما نبوده، این ایمیل را نادیده بگیرید.</p>
+            </div>`,
+          });
+          console.log(`[email] sent to ${identifier}: messageId=${info.messageId}`);
+        } catch (error) {
+          console.error(
+            `[email] failed to send sign-in email to ${identifier}:`,
+            error instanceof Error ? error.message : error,
+          );
+        }
       },
     }),
 
