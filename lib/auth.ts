@@ -41,6 +41,8 @@ const isDev = process.env.NODE_ENV !== "production";
  */
 const SESSION_MAX_AGE = 60 * 60 * 24 * 365 * 5;
 
+const SMTP_PORT = Number(process.env.SMTP_PORT) || 587;
+
 /**
  * The 6-digit sign-in code lives much shorter than the link itself (whose expiry Auth.js
  * controls): six digits is only a million possibilities, so the window in which it can be
@@ -105,9 +107,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [
     Nodemailer({
       // The provider refuses to construct without a `server`, even though the custom
-      // `sendVerificationRequest` below returns before touching it when EMAIL_SERVER is
-      // unset. Hence the unreachable placeholder.
-      server: process.env.EMAIL_SERVER || "smtp://localhost:25",
+      // `sendVerificationRequest` below builds its own transport from SMTP_* and returns
+      // before touching this when SMTP_HOST is unset. Hence the unreachable placeholder.
+      server: { host: process.env.SMTP_HOST || "localhost", port: SMTP_PORT },
       from: process.env.EMAIL_FROM ?? "no-reply@localhost",
       // The link AND a 6-digit code are ALWAYS printed to the server console, whether or not
       // SMTP is configured: it makes sign-in work with no mail service at all, and on a server
@@ -133,10 +135,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         });
 
         console.log(`\n  لینک ورود برای ${identifier}:\n  ${url}\n  کد ورود: ${code}\n`);
-        if (!process.env.EMAIL_SERVER) return;
+        if (!process.env.SMTP_HOST) return;
 
         const { createTransport } = await import("nodemailer");
-        const transport = createTransport(provider.server);
+        const transport = createTransport({
+          host: process.env.SMTP_HOST,
+          port: SMTP_PORT,
+          secure: SMTP_PORT === 465,
+          auth: process.env.SMTP_USER
+            ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
+            : undefined,
+        });
         await transport.sendMail({
           to: identifier,
           from: provider.from,

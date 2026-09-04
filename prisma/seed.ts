@@ -7,7 +7,7 @@
  *   docker compose run --rm web npx tsx prisma/seed.ts
  *
  * The owner has no password. They sign in with a link, which the app prints to
- * `docker compose logs web` as well as emailing when EMAIL_SERVER is set.
+ * `docker compose logs web` as well as emailing when SMTP_HOST is set.
  */
 
 import "dotenv/config";

@@ -13,13 +13,21 @@ export type Notification = {
 };
 
 export async function sendEmail(message: Notification): Promise<void> {
-  if (!process.env.EMAIL_SERVER) {
+  if (!process.env.SMTP_HOST) {
     console.log(`\n[email → ${message.to}] ${message.subject}\n${message.text}\n`);
     return;
   }
 
+  const port = Number(process.env.SMTP_PORT) || 587;
   const { createTransport } = await import("nodemailer");
-  const transport = createTransport(process.env.EMAIL_SERVER);
+  const transport = createTransport({
+    host: process.env.SMTP_HOST,
+    port,
+    secure: port === 465,
+    auth: process.env.SMTP_USER
+      ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
+      : undefined,
+  });
   await transport.sendMail({
     to: message.to,
     from: process.env.EMAIL_FROM,

@@ -67,8 +67,13 @@ CRON_SECRET="<openssl rand -hex 32>"
 PAYMENT_PROVIDER="zarinpal"
 ZARINPAL_MERCHANT_ID="<36-character merchant id>"
 
-# Optional. Sign-in links are printed to the log either way; this adds email delivery.
-EMAIL_SERVER="smtp://user:pass@smtp.example.com:587"
+# Optional. Sign-in links (and the 6-digit code) are printed to the log either way; this
+# adds email delivery. Leave SMTP_HOST empty to skip SMTP. SMTP_USER/SMTP_PASSWORD are only
+# needed if the relay requires auth.
+SMTP_HOST="smtp.example.com"
+SMTP_PORT="587"
+SMTP_USER="user"
+SMTP_PASSWORD="pass"
 EMAIL_FROM="no-reply@coaching.example.com"
 
 # Who the seed makes the owner.
@@ -351,7 +356,7 @@ across this, provided `AUTH_SECRET` in `.env` is not regenerated.
 - [ ] Port 9234 firewalled off from the internet
 - [ ] `PAYMENT_PROVIDER=zarinpal` and merchant id set
 - [ ] `/dev/gateway` returns 404 (it refuses to render once the provider is zarinpal)
-- [ ] `EMAIL_SERVER` set — otherwise sign-in links only appear in the container log
+- [ ] `SMTP_HOST` set — otherwise sign-in links only appear in the container log
 - [ ] `./data` included in the backup, and excluded from anything world-readable
 - [ ] Both cron jobs installed and returning 200
 - [ ] Nightly backup installed, and one restore rehearsed
@@ -378,7 +383,7 @@ docker compose exec db psql -U coaching -d coaching -c \
 |---|---|
 | `web` crash-looping right after `db` goes healthy | Migration failed. `web` runs `prisma migrate deploy` before serving, on every start — read `docker compose logs web`. |
 | Sign-in redirects to `http://` and loses the session | Proxy is not sending `X-Forwarded-Proto`, or `AUTH_URL` is not the https origin. |
-| Magic-link email never arrives | `EMAIL_SERVER` empty, or delivery failed — the link is always in `docker compose logs web`. |
+| Magic-link email never arrives | `SMTP_HOST` empty, or delivery failed — the link and code are always in `docker compose logs web`. |
 | Payment succeeds but no credits | Check `reconcile-payments` cron is running; settlement is idempotent and will catch up. |
 | `password authentication failed` | `./data/postgres` predates the switch to passwordless auth. Either keep the password in `DATABASE_URL`, or start a fresh data directory from a dump. |
 | Everyone logged out after a deploy | `AUTH_SECRET` changed — usually `./setup.sh` re-run on an existing install. Restore it from the `.env.backup.*` it wrote. |

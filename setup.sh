@@ -142,19 +142,29 @@ fi
 
 # ---------------------------------------------------------------- 6. email and sign-in
 step "Email and sign-in"
-info "Sign-in links are always printed to 'docker compose logs web'. SMTP only adds delivery."
-EMAIL_SERVER=""
+info "Sign-in links (and the 6-digit code) are always printed to 'docker compose logs web'. SMTP only adds delivery."
+SMTP_HOST=""
+SMTP_PORT="587"
+SMTP_USER=""
+SMTP_PASSWORD=""
 EMAIL_FROM="no-reply@example.com"
 AUTH_GOOGLE_ID=""
 AUTH_GOOGLE_SECRET=""
 if yesno "Configure SMTP for magic-link emails?" y; then
-  while [ -z "$EMAIL_SERVER" ]; do
-    ask REPLY_SMTP "SMTP URL (smtp://user:pass@host:587)"
-    case $REPLY_SMTP in
-      smtp://*|smtps://*) EMAIL_SERVER=$REPLY_SMTP ;;
-      *) warn "Must start with smtp:// or smtps://" ;;
-    esac
+  while [ -z "$SMTP_HOST" ]; do
+    ask SMTP_HOST "SMTP host"
   done
+  ask REPLY_PORT "SMTP port" "587"
+  case $REPLY_PORT in
+    ''|*[!0-9]*) warn "Not a number, using 587"; SMTP_PORT="587" ;;
+    *) SMTP_PORT=$REPLY_PORT ;;
+  esac
+  ask SMTP_USER "SMTP username (blank if the relay needs no auth)"
+  if [ -n "$SMTP_USER" ]; then
+    printf '  SMTP password: '
+    IFS= read -rs SMTP_PASSWORD || true
+    printf '\n'
+  fi
   FROM_OK=""
   while [ -z "$FROM_OK" ]; do
     ask REPLY_FROM "From address" "no-reply@${APP_URL#*://}"
@@ -203,7 +213,7 @@ printf '  %-22s %s\n' "APP_PORT"         "$APP_PORT"
 printf '  %-22s %s\n' "database"         "db:5432, no password, not published"
 printf '  %-22s %s\n' "data directory"   "./data"
 printf '  %-22s %s\n' "payments"         "$PAYMENT_PROVIDER"
-printf '  %-22s %s\n' "smtp"             "$([ -n "$EMAIL_SERVER" ] && echo configured || echo 'not configured')"
+printf '  %-22s %s\n' "smtp"             "$([ -n "$SMTP_HOST" ] && echo configured || echo 'not configured')"
 printf '  %-22s %s\n' "google sign-in"   "$([ -n "$AUTH_GOOGLE_ID" ] && echo configured || echo 'not configured')"
 printf '  %-22s %s\n' "owner"            "$OWNER_EMAIL"
 printf '\n'
@@ -239,7 +249,10 @@ AUTH_SECRET="$AUTH_SECRET"
 # ---- Auth providers ---------------------------------------------------------
 AUTH_GOOGLE_ID="$AUTH_GOOGLE_ID"
 AUTH_GOOGLE_SECRET="$AUTH_GOOGLE_SECRET"
-EMAIL_SERVER="$EMAIL_SERVER"
+SMTP_HOST="$SMTP_HOST"
+SMTP_PORT="$SMTP_PORT"
+SMTP_USER="$SMTP_USER"
+SMTP_PASSWORD="$SMTP_PASSWORD"
 EMAIL_FROM="$EMAIL_FROM"
 
 # ---- Payments ---------------------------------------------------------------
