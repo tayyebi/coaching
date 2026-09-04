@@ -60,6 +60,13 @@ export const fa = {
     notInvited: "این ایمیل دعوت نشده است. با کوچ خود تماس بگیرید.",
     inviteExpired: "این دعوت‌نامه منقضی شده است.",
     unauthorized: "شما به این بخش دسترسی ندارید.",
+    enterCodeInstead: "یا کد ۶ رقمی که برایتان ارسال شده را وارد کنید",
+    codeLabel: "کد ورود",
+    verifyCode: "ورود با کد",
+    invalidCode: "کد نامعتبر یا منقضی شده است.",
+    sending: "در حال ارسال…",
+    verifying: "در حال بررسی…",
+    redirecting: "در حال انتقال…",
   },
 
   roles: {

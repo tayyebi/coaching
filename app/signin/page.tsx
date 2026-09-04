@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { AuthError } from "next-auth";
 import { auth, signIn } from "@/lib/auth";
 import { fa } from "@/lib/i18n/fa";
-import { Alert, Button, Card, Field, Input } from "@/components/ui";
+import { Alert, Card, Field, Input } from "@/components/ui";
+import { SubmitButton } from "@/components/submit-button";
 
 const ERROR_MESSAGES: Record<string, string> = {
   "not-invited": fa.auth.notInvited,
@@ -77,9 +78,9 @@ export default async function SignInPage({
               placeholder="you@example.com"
             />
           </Field>
-          <Button type="submit" className="w-full">
+          <SubmitButton className="w-full" pendingText={fa.auth.sending}>
             {fa.auth.sendMagicLink}
-          </Button>
+          </SubmitButton>
         </form>
 
         {googleEnabled ? (
@@ -90,9 +91,13 @@ export default async function SignInPage({
               <span className="h-px flex-1 bg-border" />
             </div>
             <form action={signInWithGoogle}>
-              <Button type="submit" variant="secondary" className="w-full">
+              <SubmitButton
+                variant="secondary"
+                className="w-full"
+                pendingText={fa.auth.redirecting}
+              >
                 {fa.auth.continueWithGoogle}
-              </Button>
+              </SubmitButton>
             </form>
           </>
         ) : null}

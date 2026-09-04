@@ -94,6 +94,23 @@ model VerificationToken {
   @@unique([identifier, token])
 }
 
+/// A short numeric stand-in for the magic-link token — typed in rather than clicked, for when
+/// the inbox and the browser are on different devices. Independent of `VerificationToken`: it
+/// stores the very callback URL Auth.js already built for the link, so redeeming the code is
+/// just following that URL. `attempts` caps guessing; the row is deleted after 5 misses or on
+/// success, whichever comes first.
+model SignInCode {
+  id         String   @id @default(cuid())
+  identifier String
+  codeHash   String
+  url        String   @db.Text
+  attempts   Int      @default(0)
+  expires    DateTime @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([identifier])
+}
+
 // ---------------------------------------------------------------- Practice & people
 
 /// Single-row table. Holds the timezone every availability rule is interpreted in.

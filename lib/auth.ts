@@ -1,3 +1,4 @@
+import { randomInt, createHash, timingSafeEqual } from "node:crypto";
 import NextAuth, { type DefaultSession } from "next-auth";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import Google from "next-auth/providers/google";
@@ -40,6 +41,54 @@ const isDev = process.env.NODE_ENV !== "production";
  */
 const SESSION_MAX_AGE = 60 * 60 * 24 * 365 * 5;
 
+/**
+ * The 6-digit sign-in code lives much shorter than the link itself (whose expiry Auth.js
+ * controls): six digits is only a million possibilities, so the window in which it can be
+ * brute-forced needs to be short, on top of the attempt cap in `redeemSignInCode`.
+ */
+const CODE_TTL_MS = 15 * 60 * 1000;
+
+function hashSignInCode(code: string, identifier: string): string {
+  return createHash("sha256")
+    .update(`${code}:${identifier}:${process.env.AUTH_SECRET}`)
+    .digest("hex");
+}
+
+/**
+ * Redeems a 6-digit code for the callback URL Auth.js built when the code was issued —
+ * following it completes sign-in exactly as clicking the magic link would. Returns null for
+ * an unknown/expired code or a wrong guess; caps guessing by deleting the row after 5 misses.
+ */
+export async function redeemSignInCode(
+  identifier: string,
+  code: string,
+): Promise<string | null> {
+  const record = await prisma.signInCode.findFirst({
+    where: { identifier, expires: { gt: new Date() } },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!record) return null;
+
+  const attempt = Buffer.from(hashSignInCode(code, identifier));
+  const stored = Buffer.from(record.codeHash);
+  const matches = attempt.length === stored.length && timingSafeEqual(attempt, stored);
+
+  if (!matches) {
+    if (record.attempts + 1 >= 5) {
+      await prisma.signInCode.delete({ where: { id: record.id } });
+    } else {
+      await prisma.signInCode.update({
+        where: { id: record.id },
+        data: { attempts: { increment: 1 } },
+      });
+    }
+    return null;
+  }
+
+  await prisma.signInCode.delete({ where: { id: record.id } });
+  return record.url;
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: PrismaAdapter(prisma),
   // JWT rather than database sessions: a session row is one more thing to expire or lose, and
@@ -60,13 +109,30 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // unset. Hence the unreachable placeholder.
       server: process.env.EMAIL_SERVER || "smtp://localhost:25",
       from: process.env.EMAIL_FROM ?? "no-reply@localhost",
-      // The link is ALWAYS printed to the server console, whether or not SMTP is configured:
-      // it makes sign-in work with no mail service at all, and on a server it is the reliable
-      // way in when delivery fails — read it with `docker compose logs web`. Anyone who can
-      // read the log can therefore sign in as anyone; that is the same trust boundary as the
-      // Docker host itself, which already reaches the database.
-      async sendVerificationRequest({ identifier, url, provider }) {
-        console.log(`\n  لینک ورود برای ${identifier}:\n  ${url}\n`);
+      // The link AND a 6-digit code are ALWAYS printed to the server console, whether or not
+      // SMTP is configured: it makes sign-in work with no mail service at all, and on a server
+      // it is the reliable way in when delivery fails — read it with `docker compose logs web`.
+      // Anyone who can read the log can therefore sign in as anyone; that is the same trust
+      // boundary as the Docker host itself, which already reaches the database.
+      //
+      // The code exists for when the inbox and the browser sit on different devices — e.g.
+      // reading the log over SSH while signing in on a phone. It is a separate, short-lived
+      // row (`SignInCode`) that just points back at this same callback `url`; redeeming it in
+      // /signin/check-email is exactly equivalent to clicking the link.
+      async sendVerificationRequest({ identifier, url, expires, provider }) {
+        const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
+
+        await prisma.signInCode.deleteMany({ where: { identifier } });
+        await prisma.signInCode.create({
+          data: {
+            identifier,
+            url,
+            codeHash: hashSignInCode(code, identifier),
+            expires: new Date(Math.min(Date.now() + CODE_TTL_MS, expires.getTime())),
+          },
+        });
+
+        console.log(`\n  لینک ورود برای ${identifier}:\n  ${url}\n  کد ورود: ${code}\n`);
         if (!process.env.EMAIL_SERVER) return;
 
         const { createTransport } = await import("nodemailer");
@@ -75,10 +141,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           to: identifier,
           from: provider.from,
           subject: "لینک ورود به مرکز کوچینگ",
-          text: `برای ورود روی این نشانی بروید:\n${url}\n`,
+          text: `برای ورود روی این نشانی بروید:\n${url}\n\nیا این کد را در صفحه ورود وارد کنید: ${code}\n`,
           html: `<div dir="rtl" style="font-family:Tahoma,sans-serif;line-height:2">
             <p>برای ورود به مرکز کوچینگ روی دکمه زیر بزنید:</p>
             <p><a href="${url}" style="background:#0f766e;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none">ورود</a></p>
+            <p>یا این کد را در صفحه ورود وارد کنید: <b style="font-size:20px;letter-spacing:4px">${code}</b></p>
             <p style="color:#666;font-size:13px">اگر این درخواست از سوی شما نبوده، این ایمیل را نادیده بگیرید.</p>
           </div>`,
         });
