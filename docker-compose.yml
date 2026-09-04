@@ -37,8 +37,18 @@ services:
     # Anything that needs SQL runs inside the network instead: `docker compose exec db psql`,
     # or `docker compose run --rm web ...` for Prisma and one-off scripts.
 
+  # No image is built for this: `node:22-alpine` runs the checkout directly, bind-mounted in —
+  # code, `node_modules`, and the `.next` build output all come from the host, not from a
+  # layer baked at `docker build` time. A code change is `git pull` and a restart; only a
+  # dependency or Next.js-config change needs `docker compose run --rm build` first (see that
+  # service below). There is no image to rebuild, so there is nothing to grow over time either.
   web:
-    build: .
+    image: node:22-alpine
+    working_dir: /app
+    entrypoint: ["sh", "docker-entrypoint.sh"]
+    command: ["npx", "next", "start", "-H", "0.0.0.0", "-p", "3000"]
+    volumes:
+      - .:/app
     restart: unless-stopped
     # `docker-entrypoint.sh` runs `prisma migrate deploy` before the server starts — there is
     # no separate one-shot migration service. If a migration fails the container exits and
@@ -75,3 +85,19 @@ services:
       # Covers `prisma migrate deploy` running before the server starts listening, on top of
       # the server's own boot time.
       start_period: 30s
+
+  # One-off, never started by `up` (no other service depends on it and it exits immediately
+  # once done): installs dependencies and produces the `.next` production build into the
+  # bind-mounted checkout that `web` reads from.
+  #
+  #   docker compose run --rm build
+  #
+  # Needed after `git pull` when package.json, prisma/schema.prisma, or any app code changed
+  # — i.e. essentially every update. `web` alone won't pick up new code: it runs the build
+  # that's already sitting on disk, it doesn't produce one.
+  build:
+    image: node:22-alpine
+    working_dir: /app
+    command: ["sh", "-c", "npm ci && npm run build"]
+    volumes:
+      - .:/app

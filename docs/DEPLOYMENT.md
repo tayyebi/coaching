@@ -6,6 +6,11 @@ pending migrations on boot, before it starts serving.
 
 Nothing needs to be installed on the host except Docker — no Node, no Postgres.
 
+No image is built for `web`, either: it's the stock `node:22-alpine` running the checkout,
+bind-mounted in. `docker compose run --rm build` installs dependencies and builds the app into
+that same checkout — do that after `git pull` whenever code, dependencies, or `prisma/schema`
+changed; `docker compose up -d`/`restart web` then just runs whatever is already on disk.
+
 ---
 
 ## 1. What the port layout is, and why
@@ -86,7 +91,8 @@ SEED_OWNER_EMAIL="you@example.com"
 Then:
 
 ```bash
-docker compose up -d --build
+docker compose run --rm build
+docker compose up -d
 docker compose ps          # db healthy, web healthy
 ```
 
@@ -310,7 +316,8 @@ Test a restore into a scratch database at least once — an untested backup is n
 ```bash
 cd /srv/coaching
 git pull
-docker compose up -d --build
+docker compose run --rm build
+docker compose up -d
 ```
 
 `web` applies any new migrations on boot, before it starts serving again. Take a backup first
@@ -320,7 +327,8 @@ Roll back:
 
 ```bash
 git checkout <previous-tag>
-docker compose up -d --build
+docker compose run --rm build
+docker compose up -d
 ```
 
 Note that a rollback does **not** undo a migration. If a release changed the schema
@@ -339,7 +347,8 @@ docker compose down
 git pull
 docker compose up -d db                    # initialises ./data/postgres, no password
 gunzip -c pre-move.sql.gz | docker compose exec -T db psql -U coaching -d coaching
-docker compose up -d --build               # web applies what is new, then starts serving
+docker compose run --rm build
+docker compose up -d                       # web applies what is new, then starts serving
 docker volume rm coaching_pgdata           # only once the app is verified working
 ```
 

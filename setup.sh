@@ -274,7 +274,8 @@ ok ".env written (permissions 600)"
 
 printf '\n%sNext:%s\n' "$BOLD" "$RESET"
 cat <<EOF
-  docker compose up -d --build
+  docker compose run --rm build
+  docker compose up -d
   docker compose run --rm web npx tsx prisma/seed.ts
 
   The seed creates $OWNER_EMAIL as the owner and nothing else. To sign in, enter that

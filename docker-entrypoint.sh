@@ -1,5 +1,5 @@
 #!/bin/sh
-# Applies committed migrations, then runs whatever CMD was given — normally `node server.js`,
+# Applies committed migrations, then runs whatever CMD was given — normally `npx next start`,
 # but also `docker compose run --rm web <anything>` for the seed or a one-off script. Migrating
 # first there too is deliberate: any of those should run against an up-to-date schema, and
 # `prisma migrate deploy` is a no-op when there is nothing pending.

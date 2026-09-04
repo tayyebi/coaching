@@ -12,13 +12,14 @@ the compose plugin, and nothing else**.
 
 ## Install
 
-Five commands on a fresh server:
+Six commands on a fresh server:
 
 ```bash
 git clone https://github.com/tayyebi/coaching.git /srv/coaching
 cd /srv/coaching
 ./setup.sh                                              # asks a few questions, writes .env
-docker compose up -d --build                            # first build takes a few minutes
+docker compose run --rm build                           # installs deps, builds the app
+docker compose up -d                                    # starts db and web
 docker compose run --rm web npx tsx prisma/seed.ts      # creates the owner account
 ```
 
@@ -48,9 +49,10 @@ docker compose logs web | tail -20
 Open that link and you are in as the owner. Invite everyone else from
 **مراجعان → دعوت عضو جدید**, then set up packages and availability in the app.
 
-The session **lasts five years** and survives `git pull && docker compose up -d --build`,
-because the cookie is signed with `AUTH_SECRET` from `.env` and a deploy does not touch it. Do
-not re-run `./setup.sh` on a live install: a fresh `AUTH_SECRET` signs everyone out.
+The session **lasts five years** and survives `git pull && docker compose run --rm build &&
+docker compose up -d`, because the cookie is signed with `AUTH_SECRET` from `.env` and a
+deploy does not touch it. Do not re-run `./setup.sh` on a live install: a fresh `AUTH_SECRET`
+signs everyone out.
 
 Anyone who can read the log can sign in as anyone, so keep shell access to the server to people
 who are already administrators.
@@ -59,6 +61,10 @@ who are already administrators.
 
 - Two containers: `db` (Postgres 16) and `web`, published on **port 9234** — `web` applies any
   pending migrations on boot, before it starts serving.
+- **No image is built.** `web` is the stock `node:22-alpine` running the checkout, bind-mounted
+  in — code, `node_modules`, and the `.next` build all live on the host, not in an image layer.
+  `docker compose run --rm build` (installs and builds into that same checkout) is the only
+  thing that needs re-running after a code or dependency change; starting `web` never does.
 - **The database has no password.** It has no host port either, so the only things that can open
   a socket to it are the other containers. The isolation is the protection, and
   `POSTGRES_HOST_AUTH_METHOD=trust` is what lets the app connect. Never add a `ports:` entry to
@@ -96,7 +102,8 @@ returned to the callback. Without it, those clients are charged and receive noth
 ```bash
 cd /srv/coaching
 git pull
-docker compose up -d --build
+docker compose run --rm build
+docker compose up -d
 ```
 
 `web` applies any new migrations on boot before it starts serving again, `.env` is untouched,
@@ -134,17 +141,18 @@ npm run typecheck
 npm run lint
 ```
 
-Anything that needs SQL runs inside the stack, because the database has no host port. `web`'s
-image carries the full `node_modules`, Prisma CLI included, precisely so its
-`docker-entrypoint.sh` can run its own migrations on boot; the same image is the way to run the
-seed or any one-off script:
+Anything that needs SQL runs inside the stack, because the database has no host port. `web`
+carries the full `node_modules`, Prisma CLI included (it's the bind-mounted checkout, not a
+trimmed image), precisely so its `docker-entrypoint.sh` can run its own migrations on boot; the
+same service is the way to run the seed or any one-off script:
 
 ```bash
 docker compose run --rm web npx prisma migrate deploy
 docker compose run --rm web npx tsx prisma/seed.ts
 ```
 
-Rebuild it (`docker compose build web`) after changing code you want it to run.
+Run `docker compose run --rm build` first if `node_modules` or `.next` aren't already built on
+this checkout — `web`'s bind mount reads whatever is already on disk, it doesn't build anything.
 
 ## Stack
 
